@@ -3,6 +3,7 @@ using CoreBanking.Ledger.Application.Customers;
 using CoreBanking.Ledger.Application.Deposits;
 using CoreBanking.Ledger.Application.Idempotency;
 using CoreBanking.Ledger.Application.Postings;
+using CoreBanking.Ledger.Infrastructure.Persistence;
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -22,6 +23,9 @@ public sealed class LedgerScope(AsyncServiceScope scope) : IAsyncDisposable
     public IIdempotencyStore Idempotency => Get<IIdempotencyStore>();
 
     public IUnitOfWork UnitOfWork => Get<IUnitOfWork>();
+
+    // Direct access for tables that have no repository, such as the outbox.
+    public LedgerDbContext Db => Get<LedgerDbContext>();
 
     public Task<CustomerCreated> CreateCustomerAsync(CancellationToken ct) =>
         new CreateCustomerHandler(Customers, Accounts, UnitOfWork)

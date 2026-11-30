@@ -1,5 +1,8 @@
 using CoreBanking.Ledger.Application.Abstractions;
+using CoreBanking.Ledger.Contracts.Events;
 using CoreBanking.Ledger.Domain;
+using CoreBanking.Ledger.Domain.Entries;
+using CoreBanking.Ledger.Infrastructure.Outbox;
 using CoreBanking.Ledger.Infrastructure.Persistence.Configurations;
 
 using Microsoft.Data.SqlClient;
@@ -12,6 +15,8 @@ internal sealed class EfUnitOfWork(LedgerDbContext db) : IUnitOfWork
 {
     public async Task SaveChangesAsync(CancellationToken ct)
     {
+        await AddOutboxMessagesAsync(ct);
+
         try
         {
             await db.SaveChangesAsync(ct);
@@ -32,6 +37,36 @@ internal sealed class EfUnitOfWork(LedgerDbContext db) : IUnitOfWork
         {
             // Another request saved the same key first. The retry re-reads the key and replays that response.
             throw new ConcurrencyConflictException(ex);
+        }
+    }
+
+    // Each new entry gets its event in the same SaveChanges, so the entry and the event are committed or rolled back together.
+    private async Task AddOutboxMessagesAsync(CancellationToken ct)
+    {
+        var newEntries = db.ChangeTracker.Entries<JournalEntry>()
+            .Where(e => e.State == EntityState.Added)
+            .Select(e => e.Entity)
+            .ToList();
+
+        if (newEntries.Count == 0)
+        {
+            return;
+        }
+
+        var accountIds = newEntries.SelectMany(e => e.AccountIds).Distinct().ToList();
+        var accountCodes = await db.Accounts
+            .Where(a => accountIds.Contains(a.Id))
+            .Select(a => new { a.Id, a.Code })
+            .ToDictionaryAsync(a => a.Id, a => a.Code, ct);
+
+        foreach (var entry in newEntries)
+        {
+            var lines = entry.Postings
+                .Select(p => new PostedLine(p.AccountId, accountCodes[p.AccountId], p.Side.ToString(), p.Amount.Amount))
+                .ToList();
+
+            db.OutboxMessages.Add(OutboxMessage.From(new JournalEntryPosted(
+                entry.Id, entry.BookingDate, entry.RecordedAt, entry.ExternalReference, entry.ReversalOf, lines)));
         }
     }
 
