@@ -1,0 +1,55 @@
+using CoreBanking.Ledger.Infrastructure;
+using CoreBanking.Ledger.Infrastructure.Persistence;
+
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+using Testcontainers.MsSql;
+
+namespace CoreBanking.Ledger.IntegrationTests.Infrastructure;
+
+// One SQL Server container for every test in the collection, with the migrations applied once.
+public sealed class SqlServerFixture : IAsyncLifetime
+{
+    private readonly MsSqlContainer _container =
+        new MsSqlBuilder("mcr.microsoft.com/mssql/server:2025-latest").Build();
+
+    private ServiceProvider? _services;
+
+    public async ValueTask InitializeAsync()
+    {
+        await _container.StartAsync();
+
+        var connectionString = new SqlConnectionStringBuilder(_container.GetConnectionString())
+        {
+            InitialCatalog = "CoreBankingTests",
+        }.ConnectionString;
+
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Ledger"] = connectionString })
+            .Build();
+
+        _services = new ServiceCollection()
+            .AddLedgerModule(configuration)
+            .BuildServiceProvider(validateScopes: true);
+
+        await using var scope = _services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<LedgerDbContext>().Database.MigrateAsync();
+    }
+
+    // Each scope has its own DbContext, like one HTTP request in the API.
+    public LedgerScope CreateScope() =>
+        new((_services ?? throw new InvalidOperationException("Fixture not initialized.")).CreateAsyncScope());
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_services is not null)
+        {
+            await _services.DisposeAsync();
+        }
+
+        await _container.DisposeAsync();
+    }
+}
