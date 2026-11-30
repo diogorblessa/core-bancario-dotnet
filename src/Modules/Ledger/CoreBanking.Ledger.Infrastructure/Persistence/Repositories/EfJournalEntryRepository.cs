@@ -1,0 +1,39 @@
+using CoreBanking.Ledger.Application.Abstractions;
+using CoreBanking.Ledger.Domain.Entries;
+
+using Microsoft.EntityFrameworkCore;
+
+namespace CoreBanking.Ledger.Infrastructure.Persistence.Repositories;
+
+internal sealed class EfJournalEntryRepository(LedgerDbContext db) : IJournalEntryRepository
+{
+    public void Add(JournalEntry entry) => db.JournalEntries.Add(entry);
+
+    public Task<JournalEntry?> GetByIdAsync(Guid id, CancellationToken ct) =>
+        db.JournalEntries.Include(e => e.Postings).SingleOrDefaultAsync(e => e.Id == id, ct);
+
+    public Task<bool> HasReversalAsync(Guid entryId, CancellationToken ct) =>
+        db.JournalEntries.AnyAsync(e => e.ReversalOf == entryId, ct);
+
+    // Oldest first, like a bank statement. The posting id only breaks ties, so pages never overlap.
+    public async Task<IReadOnlyList<AccountStatementLine>> GetStatementAsync(
+        Guid accountId,
+        int page,
+        int pageSize,
+        CancellationToken ct)
+    {
+        var rows = await (
+            from e in db.JournalEntries
+            from p in e.Postings
+            where p.AccountId == accountId
+            orderby e.BookingDate, e.RecordedAt, p.Id
+            select new { e.Id, e.BookingDate, e.Description, p.Side, p.Amount })
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(ct);
+
+        return rows
+            .Select(r => new AccountStatementLine(r.Id, r.BookingDate, r.Description, r.Side, r.Amount.Amount))
+            .ToList();
+    }
+}
