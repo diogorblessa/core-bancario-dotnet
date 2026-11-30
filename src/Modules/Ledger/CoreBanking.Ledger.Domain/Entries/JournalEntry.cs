@@ -4,6 +4,10 @@ namespace CoreBanking.Ledger.Domain.Entries;
 
 public sealed class JournalEntry
 {
+    public const int MaxDescriptionLength = 200;
+
+    public const int MaxExternalReferenceLength = 100;
+
     private readonly List<Posting> _postings = [];
 
     public Guid Id { get; private set; }
@@ -60,6 +64,20 @@ public sealed class JournalEntry
         if (string.IsNullOrWhiteSpace(description))
         {
             throw new DomainException("entry.description_required", "Description is required.");
+        }
+
+        if (description.Length > MaxDescriptionLength)
+        {
+            throw new DomainException(
+                "entry.description_too_long",
+                $"Description must have at most {MaxDescriptionLength} characters.");
+        }
+
+        if (externalReference?.Length > MaxExternalReferenceLength)
+        {
+            throw new DomainException(
+                "entry.external_reference_too_long",
+                $"External reference must have at most {MaxExternalReferenceLength} characters.");
         }
 
         if (lines.Count < 2)

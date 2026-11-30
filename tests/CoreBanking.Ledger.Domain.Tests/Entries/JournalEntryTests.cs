@@ -105,6 +105,38 @@ public class JournalEntryTests
     }
 
     [Fact]
+    public void Create_DescriptionTooLong_Throws()
+    {
+        var ex = Assert.Throws<DomainException>(() => JournalEntry.Create(
+            BookingDate,
+            RecordedAt,
+            new string('a', 201),
+            null,
+            [
+                new PostingLine(SettlementAccountId, PostingSide.Debit, Money.Of(10m)),
+                new PostingLine(CustomerAccountId, PostingSide.Credit, Money.Of(10m)),
+            ]));
+
+        Assert.Equal("entry.description_too_long", ex.Code);
+    }
+
+    [Fact]
+    public void Create_ExternalReferenceTooLong_Throws()
+    {
+        var ex = Assert.Throws<DomainException>(() => JournalEntry.Create(
+            BookingDate,
+            RecordedAt,
+            "Depósito",
+            new string('x', 101),
+            [
+                new PostingLine(SettlementAccountId, PostingSide.Debit, Money.Of(10m)),
+                new PostingLine(CustomerAccountId, PostingSide.Credit, Money.Of(10m)),
+            ]));
+
+        Assert.Equal("entry.external_reference_too_long", ex.Code);
+    }
+
+    [Fact]
     public void Create_MultipleLines_BalancedAcrossLines_Succeeds()
     {
         var otherCustomerAccountId = Guid.NewGuid();

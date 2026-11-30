@@ -2,6 +2,8 @@ namespace CoreBanking.Ledger.Domain.Customers;
 
 public sealed class Customer
 {
+    public const int MaxNameLength = 200;
+
     public Guid Id { get; private set; }
 
     public string Name { get; private set; } = string.Empty;
@@ -18,6 +20,13 @@ public sealed class Customer
         if (string.IsNullOrWhiteSpace(name))
         {
             throw new DomainException("customer.name_required", "Customer name is required.");
+        }
+
+        if (name.Length > MaxNameLength)
+        {
+            throw new DomainException(
+                "customer.name_too_long",
+                $"Customer name must have at most {MaxNameLength} characters.");
         }
 
         return new Customer

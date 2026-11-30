@@ -26,4 +26,12 @@ public class CustomerTests
 
         Assert.Equal("customer.name_required", ex.Code);
     }
+
+    [Fact]
+    public void Register_NameTooLong_Throws()
+    {
+        var ex = Assert.Throws<DomainException>(() => Customer.Register(new string('a', 201), Document));
+
+        Assert.Equal("customer.name_too_long", ex.Code);
+    }
 }
