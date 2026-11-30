@@ -1,0 +1,85 @@
+using System.Text.Json;
+
+using CoreBanking.Ledger.Contracts.Events;
+using CoreBanking.Ledger.Domain;
+using CoreBanking.Ledger.Domain.Accounts;
+using CoreBanking.Ledger.Infrastructure.Outbox;
+using CoreBanking.Ledger.IntegrationTests.Infrastructure;
+
+using Microsoft.EntityFrameworkCore;
+
+namespace CoreBanking.Ledger.IntegrationTests.Persistence;
+
+[Collection(SqlServerCollection.Name)]
+public sealed class OutboxTests(SqlServerFixture fixture)
+{
+    private static readonly DateOnly Today = LedgerClock.Today(TimeProvider.System);
+
+    [Fact]
+    public async Task SaveEntry_WritesOutboxMessageInSameTransaction()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Guid accountId;
+        Guid entryId;
+
+        await using (var scope = fixture.CreateScope())
+        {
+            accountId = (await scope.CreateCustomerAsync(ct)).AccountId;
+            entryId = (await scope.DepositAsync(accountId, 100m, Today, ct)).JournalEntryId;
+        }
+
+        await using var reader = fixture.CreateScope();
+        var entry = await reader.Entries.GetByIdAsync(entryId, ct);
+        var account = await reader.Accounts.GetByIdAsync(accountId, ct);
+        var message = Assert.Single(await OutboxMessagesForAsync(reader, entryId, ct));
+        var posted = JsonSerializer.Deserialize<JournalEntryPosted>(message.Payload, JsonSerializerOptions.Web);
+
+        Assert.Equal(nameof(JournalEntryPosted), message.Type);
+        Assert.Equal(entry!.RecordedAt, message.OccurredAt);
+        Assert.Null(message.ProcessedAt);
+        Assert.NotNull(posted);
+        Assert.Equal(entryId, posted.JournalEntryId);
+        Assert.Equal(Today, posted.BookingDate);
+        Assert.Equal("EXT-TEST", posted.ExternalReference);
+        Assert.Null(posted.ReversalOf);
+        Assert.Equal(2, posted.Lines.Count);
+        Assert.Contains(posted.Lines, l => l.AccountId == accountId && l.AccountCode == account!.Code && l.Side == "Credit" && l.Amount == 100m);
+        Assert.Contains(posted.Lines, l => l.AccountCode == ChartOfAccounts.SettlementAccount && l.Side == "Debit" && l.Amount == 100m);
+    }
+
+    [Fact]
+    public async Task FailedSave_WritesNoOutboxMessage()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Guid entryId;
+
+        await using (var setup = fixture.CreateScope())
+        {
+            var accountId = (await setup.CreateCustomerAsync(ct)).AccountId;
+            entryId = (await setup.DepositAsync(accountId, 100m, Today, ct)).JournalEntryId;
+        }
+
+        // The second reversal is rejected by the database (unique index), so its event must be rolled back with it.
+        await using var first = fixture.CreateScope();
+        await using var second = fixture.CreateScope();
+        var firstOriginal = await first.Entries.GetByIdAsync(entryId, ct);
+        var secondOriginal = await second.Entries.GetByIdAsync(entryId, ct);
+        var firstReversal = firstOriginal!.CreateReversal(Today, DateTimeOffset.UtcNow);
+        var secondReversal = secondOriginal!.CreateReversal(Today, DateTimeOffset.UtcNow);
+        first.Entries.Add(firstReversal);
+        second.Entries.Add(secondReversal);
+
+        await first.UnitOfWork.SaveChangesAsync(ct);
+        await Assert.ThrowsAsync<DomainException>(() => second.UnitOfWork.SaveChangesAsync(ct));
+
+        await using var reader = fixture.CreateScope();
+        Assert.Single(await OutboxMessagesForAsync(reader, firstReversal.Id, ct));
+        Assert.Empty(await OutboxMessagesForAsync(reader, secondReversal.Id, ct));
+    }
+
+    // The payload is JSON; the entry id appears in it as a lowercase GUID.
+    private static Task<List<OutboxMessage>> OutboxMessagesForAsync(LedgerScope scope, Guid entryId, CancellationToken ct) =>
+        scope.Db.OutboxMessages
+            .Where(m => m.Payload.Contains(entryId.ToString()))
+            .ToListAsync(ct);
+}

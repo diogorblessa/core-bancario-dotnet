@@ -4,6 +4,7 @@ using CoreBanking.Ledger.Domain.Accounts;
 using CoreBanking.Ledger.Domain.Customers;
 using CoreBanking.Ledger.Domain.Entries;
 using CoreBanking.Ledger.Domain.Periods;
+using CoreBanking.Ledger.Infrastructure.Outbox;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -27,6 +28,8 @@ public sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options) :
     public DbSet<AccountingCalendar> AccountingCalendars => Set<AccountingCalendar>();
 
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
+
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
