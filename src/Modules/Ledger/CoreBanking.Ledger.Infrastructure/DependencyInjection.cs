@@ -1,5 +1,14 @@
 using CoreBanking.Ledger.Application.Abstractions;
+using CoreBanking.Ledger.Application.Accounts;
+using CoreBanking.Ledger.Application.Customers;
+using CoreBanking.Ledger.Application.Deposits;
+using CoreBanking.Ledger.Application.Entries;
 using CoreBanking.Ledger.Application.Idempotency;
+using CoreBanking.Ledger.Application.Periods;
+using CoreBanking.Ledger.Application.Postings;
+using CoreBanking.Ledger.Application.Queries;
+using CoreBanking.Ledger.Application.Transfers;
+using CoreBanking.Ledger.Application.Withdrawals;
 using CoreBanking.Ledger.Infrastructure.Persistence;
 using CoreBanking.Ledger.Infrastructure.Persistence.Repositories;
 
@@ -25,6 +34,19 @@ public static class DependencyInjection
         services.AddScoped<IAccountingCalendarRepository, EfAccountingCalendarRepository>();
         services.AddScoped<IIdempotencyStore, EfIdempotencyStore>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+
+        // Handlers are scoped too, because they use the repositories. They need a TimeProvider from the host.
+        services.AddScoped<PostingWorkflow>();
+        services.AddScoped<CreateCustomerHandler>();
+        services.AddScoped<DepositHandler>();
+        services.AddScoped<WithdrawalHandler>();
+        services.AddScoped<TransferHandler>();
+        services.AddScoped<ReverseJournalEntryHandler>();
+        services.AddScoped<CloseAccountHandler>();
+        services.AddScoped<CloseAccountingPeriodHandler>();
+        services.AddScoped<GetAccountingPeriodHandler>();
+        services.AddScoped<GetBalanceHandler>();
+        services.AddScoped<GetAccountEntriesHandler>();
 
         return services;
     }

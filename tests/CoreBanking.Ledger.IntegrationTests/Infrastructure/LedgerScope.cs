@@ -3,6 +3,7 @@ using CoreBanking.Ledger.Application.Customers;
 using CoreBanking.Ledger.Application.Deposits;
 using CoreBanking.Ledger.Application.Idempotency;
 using CoreBanking.Ledger.Application.Postings;
+using CoreBanking.Ledger.Domain.Periods;
 using CoreBanking.Ledger.Infrastructure.Persistence;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -38,6 +39,10 @@ public sealed class LedgerScope(AsyncServiceScope scope) : IAsyncDisposable
         return new DepositHandler(Accounts, workflow, TimeProvider.System)
             .HandleAsync(new DepositCommand(accountId, amount, bookingDate, "EXT-TEST", null), ct);
     }
+
+    // Tests share one calendar, so each test closes whichever period comes next. The first one is far in the past.
+    public async Task<AccountingPeriod> NextPeriodToCloseAsync(CancellationToken ct) =>
+        (await Calendars.GetAsync(ct)).LastClosed?.Next() ?? AccountingPeriod.Parse("2000-01");
 
     public ValueTask DisposeAsync() => scope.DisposeAsync();
 

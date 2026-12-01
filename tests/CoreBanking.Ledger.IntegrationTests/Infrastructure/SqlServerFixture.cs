@@ -1,5 +1,6 @@
 using CoreBanking.Ledger.Infrastructure;
 using CoreBanking.Ledger.Infrastructure.Persistence;
+using CoreBanking.Ledger.IntegrationTests.Api;
 
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -18,17 +19,21 @@ public sealed class SqlServerFixture : IAsyncLifetime
 
     private ServiceProvider? _services;
 
+    private string? _connectionString;
+
+    private LedgerApiFactory? _api;
+
     public async ValueTask InitializeAsync()
     {
         await _container.StartAsync();
 
-        var connectionString = new SqlConnectionStringBuilder(_container.GetConnectionString())
+        _connectionString = new SqlConnectionStringBuilder(_container.GetConnectionString())
         {
             InitialCatalog = "CoreBankingTests",
         }.ConnectionString;
 
         var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Ledger"] = connectionString })
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Ledger"] = _connectionString })
             .Build();
 
         _services = new ServiceCollection()
@@ -43,8 +48,18 @@ public sealed class SqlServerFixture : IAsyncLifetime
     public LedgerScope CreateScope() =>
         new((_services ?? throw new InvalidOperationException("Fixture not initialized.")).CreateAsyncScope());
 
+    // The API runs in memory, created once on first use and pointed at the same database.
+    public HttpClient CreateApiClient() =>
+        (_api ??= new LedgerApiFactory(_connectionString ?? throw new InvalidOperationException("Fixture not initialized.")))
+            .CreateClient();
+
     public async ValueTask DisposeAsync()
     {
+        if (_api is not null)
+        {
+            await _api.DisposeAsync();
+        }
+
         if (_services is not null)
         {
             await _services.DisposeAsync();
