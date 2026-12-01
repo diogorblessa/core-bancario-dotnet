@@ -1,0 +1,46 @@
+# 0007 — Idempotência por chave, gravada na mesma transação da operação
+
+- **Status:** Aceito
+- **Data:** 2026-11-30
+
+## Contexto
+
+Um cliente que envia um depósito e não recebe resposta (timeout, queda de rede) não sabe se o depósito foi feito. Se ele reenviar e a API executar de novo, o dinheiro é lançado duas vezes. Num ledger, isso é um erro contábil, não um detalhe de interface.
+
+O padrão do mercado (Stripe, APIs de pagamento, rascunho do IETF `Idempotency-Key`) é o cliente mandar uma chave única por operação. A API guarda a resposta associada à chave e, se a mesma chave voltar, devolve a resposta guardada em vez de executar de novo.
+
+Três situações precisam de resposta clara:
+
+- a mesma chave chega com o **mesmo** pedido: é um reenvio;
+- a mesma chave chega com **outro** pedido: é um erro do cliente;
+- duas cópias do mesmo pedido chegam **ao mesmo tempo**: só uma pode executar.
+
+## Decisão
+
+**Todo `POST` exige o header `Idempotency-Key`, e o registro da chave é gravado no SQL Server, na mesma transação da operação.**
+
+- O filtro `IdempotencyFilter` recusa pedido sem chave (`400 idempotency.key_required`) e calcula o SHA-256 de `"{método} {caminho em minúsculas}\n{corpo}"`.
+- Cada tentativa do `HandlerRunner`, num escopo de DI novo e numa transação explícita:
+  1. trava a chave com `sp_getapplock` (vale até o commit ou o rollback). Cópias simultâneas esperam aqui, uma de cada vez;
+  2. procura a chave. Se existe com o mesmo hash, devolve o status e o corpo gravados, com `Idempotent-Replayed: true`. Com outro hash, `422 idempotency.key_reuse_mismatch`;
+  3. executa a operação, grava o registro com a resposta e faz o commit.
+- Só respostas 2xx são gravadas. Um pedido que falhou com 422 pode ser corrigido e reenviado com a mesma chave.
+- A chave é a chave primária da tabela `IdempotencyRecords`. Se, apesar da trava, um registro com a mesma chave for gravado antes, a violação da chave primária desfaz a transação inteira, lançamento incluído, e a próxima tentativa devolve a resposta gravada.
+
+## Alternativas consideradas
+
+- **Redis como armazenamento das chaves:** é rápido e tem expiração automática (TTL). Mas o registro da chave ficaria fora da transação do lançamento. Se o lançamento for gravado e o processo cair antes de gravar a chave no Redis, o reenvio lança de novo. Se a chave for gravada antes e o lançamento falhar, o reenvio é bloqueado sem que nada tenha acontecido. Fechar essas janelas exige coordenar dois sistemas (estado "em andamento", expiração, reconciliação), e o banco já precisa ser consultado em toda escrita. Redis faz sentido como cache de leitura ou para limitar taxa de requisições, não como fonte da verdade de uma operação financeira.
+- **Sem trava, só a chave primária:** é suficiente para não lançar duas vezes. Mas a cópia que espera é afetada pelos efeitos da primeira antes de chegar à gravação da chave (cliente já cadastrado, conta já encerrada) e devolve 422 para uma operação que deu certo. A trava no início faz toda cópia receber a mesma resposta.
+- **Registro "em andamento" gravado antes da operação:** daria o mesmo efeito da trava, mas exige um estado intermediário no registro e um segundo `UPDATE` com a resposta. A trava por nome (`sp_getapplock`) não muda o modelo.
+- **Responder `409` para uma cópia que chega enquanto a primeira executa** (como sugere o rascunho do IETF): obriga o cliente a tentar de novo. Esperar e devolver a resposta é mais simples para quem chama, e as operações deste ledger duram milissegundos.
+- **Hash do pedido já interpretado (JSON normalizado) em vez do corpo bruto:** toleraria diferenças de espaços e ordem de campos, mas depende de como cada endpoint lê o corpo. O corpo bruto é a regra mais simples de explicar: o reenvio deve ser idêntico.
+- **Gravar também as respostas de erro:** um 422 por saldo insuficiente ficaria "congelado" na chave, e o cliente precisaria de outra chave depois de depositar. Gravar só 2xx deixa o reenvio útil.
+
+## Consequências
+
+- Uma operação e o registro da sua chave são gravados juntos ou nenhum dos dois é. Não há janela em que o lançamento existe sem a chave, nem o contrário.
+- Cópias simultâneas recebem a mesma resposta e só uma executa. Os testes cobrem depósito, cadastro de cliente e encerramento de conta em paralelo.
+- A transação agora cobre a busca da chave, a operação e a gravação do registro, então os bloqueios duram mais do que um único `SaveChanges`. Deadlocks (erro 1205) ainda não são repetidos automaticamente e viram `500`. Os testes de concorrência da Tarefa 13 vão mostrar se isso precisa ser tratado.
+- A trava depende do SQL Server (`sp_getapplock`). Trocar de banco exigiria outro mecanismo, por exemplo `pg_advisory_xact_lock` no PostgreSQL.
+- A tabela `IdempotencyRecords` cresce sem limite. Uma rotina de limpeza (por exemplo, apagar registros com mais de 30 dias) fica para quando houver operação contínua.
+- A chave é global, não por cliente. Quando a API tiver autenticação, a chave deve ser combinada com o cliente autenticado.

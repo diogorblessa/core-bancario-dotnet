@@ -106,6 +106,7 @@ Arquivos de raiz que valem para toda a solution:
 - [0004 — .NET 10 LTS como plataforma](docs/adr/0004-dotnet-10-lts-como-plataforma.md)
 - [0005 — Data contábil informada com fechamento mensal](docs/adr/0005-data-contabil-com-fechamento-mensal.md)
 - [0006 — Saldo armazenado só nas contas de cliente](docs/adr/0006-saldo-armazenado-so-em-contas-de-cliente.md)
+- [0007 — Idempotência por chave, gravada na mesma transação da operação](docs/adr/0007-idempotencia-por-chave-na-mesma-transacao.md)
 
 ## Como o projeto é desenvolvido
 
