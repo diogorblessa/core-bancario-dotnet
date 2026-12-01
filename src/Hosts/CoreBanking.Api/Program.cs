@@ -24,10 +24,13 @@ var app = builder.Build();
 
 app.UseExceptionHandler();
 
-// Model binding reads the body before endpoint filters run. Buffering lets IdempotencyFilter read it again.
+// Model binding reads the body before endpoint filters run. Buffering lets IdempotencyFilter read a POST body again.
 app.Use((context, next) =>
 {
-    context.Request.EnableBuffering();
+    if (HttpMethods.IsPost(context.Request.Method))
+    {
+        context.Request.EnableBuffering();
+    }
 
     return next(context);
 });

@@ -126,10 +126,75 @@ public sealed class IdempotencyTests(SqlServerFixture fixture)
         var responses = await Task.WhenAll(Enumerable.Range(0, 10)
             .Select(_ => PostAsync("/deposits", Deposit(customer.AccountId, 100m), key, ct)));
 
-        Assert.All(responses, r => Assert.Equal(HttpStatusCode.Created, r.StatusCode));
+        await AssertOneExecutionAsync(responses, HttpStatusCode.Created, ct);
+        Assert.Equal("100.00", await BalanceAsync(customer.AccountId, ct));
+    }
+
+    // Without the key lock, the copies that wait for the first one fail with customer.document_already_registered.
+    [Fact]
+    public async Task ParallelCreateCustomerSameKey_ExecutesOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var body = new { name = "Cliente Fictício", document = TestCpf.Next() };
+        var key = NewKey();
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => PostAsync("/customers", body, key, ct)));
+
+        await AssertOneExecutionAsync(responses, HttpStatusCode.Created, ct);
+    }
+
+    // Without the key lock, the copies that wait for the first one fail with account.already_closed.
+    [Fact]
+    public async Task ParallelCloseAccountSameKey_ExecutesOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var customer = await _client.CreateCustomerAsync(ct);
+        var key = NewKey();
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 10)
+            .Select(_ => PostAsync($"/accounts/{customer.AccountId}/close", null, key, ct)));
+
+        await AssertOneExecutionAsync(responses, HttpStatusCode.NoContent, ct);
+    }
+
+    // Routing ignores case, so the hash does too: the same entry written in upper case is the same request.
+    [Fact]
+    public async Task SameKeyPathInOtherCase_Replays()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var customer = await _client.CreateCustomerAsync(ct);
+        var deposit = await _client.DepositAsync(customer.AccountId, 100m, ct);
+        var key = NewKey();
+        await PostAsync($"/journal-entries/{deposit.JournalEntryId}/reversal", null, key, ct);
+
+        var response = await PostAsync($"/JOURNAL-ENTRIES/{deposit.JournalEntryId.ToString().ToUpperInvariant()}/reversal", null, key, ct);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal("true", Assert.Single(response.Headers.GetValues("Idempotent-Replayed")));
+    }
+
+    [Fact]
+    public async Task Post_WithTwoKeys_Returns400()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var customer = await _client.CreateCustomerAsync(ct);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/deposits");
+        request.Content = JsonContent.Create(Deposit(customer.AccountId, 100m));
+        request.Headers.Add(KeyHeader, [NewKey(), NewKey()]);
+
+        var response = await _client.SendAsync(request, ct);
+
+        await response.AssertProblemAsync(400, "idempotency.invalid_key", ct);
+    }
+
+    // Exactly one copy ran the operation; the others replayed its response.
+    private static async Task AssertOneExecutionAsync(
+        HttpResponseMessage[] responses, HttpStatusCode expected, CancellationToken ct)
+    {
+        Assert.All(responses, r => Assert.Equal(expected, r.StatusCode));
+        Assert.Single(responses, r => !r.Headers.Contains("Idempotent-Replayed"));
         var bodies = await Task.WhenAll(responses.Select(r => r.Content.ReadAsStringAsync(ct)));
         Assert.Single(bodies.Distinct());
-        Assert.Equal("100.00", await BalanceAsync(customer.AccountId, ct));
     }
 
     private static string NewKey() => Guid.NewGuid().ToString();

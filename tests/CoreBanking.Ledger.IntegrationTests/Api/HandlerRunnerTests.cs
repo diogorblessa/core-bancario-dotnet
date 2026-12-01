@@ -1,10 +1,14 @@
 using CoreBanking.Api.ErrorHandling;
 using CoreBanking.Api.Idempotency;
 using CoreBanking.Ledger.Application.Abstractions;
+using CoreBanking.Ledger.Application.Deposits;
+using CoreBanking.Ledger.Application.Idempotency;
+using CoreBanking.Ledger.Application.Postings;
 using CoreBanking.Ledger.Infrastructure.Persistence;
 using CoreBanking.Ledger.IntegrationTests.Infrastructure;
 
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CoreBanking.Ledger.IntegrationTests.Api;
@@ -54,6 +58,45 @@ public sealed class HandlerRunnerTests(SqlServerFixture fixture)
             ct));
 
         Assert.Equal(3, attempts);
+    }
+
+    // Another request saves the same key while this one is still running: the primary key rejects this one,
+    // its deposit is rolled back with it, and the next attempt replays the other request's response.
+    [Fact]
+    public async Task KeySavedByAnotherRequest_RollsBackAndReplaysIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Guid accountId;
+
+        await using (var setup = fixture.CreateScope())
+        {
+            accountId = (await setup.CreateCustomerAsync(ct)).AccountId;
+        }
+
+        var http = NewRequest();
+        var request = http.Features.GetRequiredFeature<IdempotencyRequest>();
+        var winner = IdempotencyRecord.Create(
+            request.Key, request.RequestHash, StatusCodes.Status201Created, """{"winner":true}""", DateTimeOffset.UtcNow);
+
+        var response = await _runner.RunAsync<DepositHandler, PostingResult>(
+            http,
+            StatusCodes.Status201Created,
+            async (handler, token) =>
+            {
+                var posted = await handler.HandleAsync(new DepositCommand(accountId, 100m, null, "EXT-RACE", null), token);
+
+                await using var other = fixture.CreateScope();
+                other.Idempotency.Add(winner);
+                await other.UnitOfWork.SaveChangesAsync(token);
+
+                return posted;
+            },
+            ct);
+
+        Assert.Equal(new IdempotentResponse(StatusCodes.Status201Created, """{"winner":true}""", Replayed: true), response);
+
+        await using var reader = fixture.CreateScope();
+        Assert.True((await reader.Accounts.GetByIdAsync(accountId, ct))!.CurrentBalance.IsZero);
     }
 
     // IdempotencyFilter puts the key and the hash on the request before the endpoint runs.

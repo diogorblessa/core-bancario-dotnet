@@ -62,6 +62,10 @@ public sealed class HandlerRunner(IServiceScopeFactory scopes, IOptions<JsonOpti
         // CommitAsync (an exception or a replay) rolls everything back.
         await using var transaction = await services.GetRequiredService<LedgerDbContext>().Database.BeginTransactionAsync(ct);
 
+        // A copy of this request that is still running holds the key: wait for it, then replay its response.
+        // Without this, the copy's effects make the handler fail first (for example, account already closed).
+        await store.LockAsync(idempotency.Key, ct);
+
         if (await store.FindAsync(idempotency.Key, ct) is { } saved)
         {
             return saved.Evaluate(idempotency.RequestHash) == IdempotencyDecision.Replay
@@ -75,8 +79,8 @@ public sealed class HandlerRunner(IServiceScopeFactory scopes, IOptions<JsonOpti
         // Same options as the API's JSON responses, so the saved text is what the client receives.
         var body = result is null ? string.Empty : JsonSerializer.Serialize(result, json.Value.SerializerOptions);
 
-        // If another request saved this key first, the primary key rejects this one, the whole transaction
-        // (posting included) is rolled back, and the next attempt finds that record and replays it.
+        // Last line of defense: if a record with this key was saved anyway, the primary key rejects this one,
+        // the whole transaction (posting included) is rolled back, and the next attempt replays that record.
         store.Add(IdempotencyRecord.Create(idempotency.Key, idempotency.RequestHash, successStatus, body, time.GetUtcNow()));
         await services.GetRequiredService<IUnitOfWork>().SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);

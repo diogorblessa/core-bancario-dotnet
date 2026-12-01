@@ -14,17 +14,20 @@ internal sealed class IdempotencyFilter : IEndpointFilter
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         var request = context.HttpContext.Request;
-        var key = request.Headers[KeyHeader].ToString();
+        var values = request.Headers[KeyHeader];
+        var key = values.ToString();
 
         if (string.IsNullOrWhiteSpace(key))
         {
             return BadRequest("idempotency.key_required", $"Header {KeyHeader} is required.");
         }
 
-        if (key.Length > IdempotencyRecord.MaxKeyLength)
+        // Two values would be joined with a comma into one key that the client never sent.
+        if (values.Count > 1 || key.Length > IdempotencyRecord.MaxKeyLength)
         {
             return BadRequest(
-                "idempotency.invalid_key", $"Header {KeyHeader} must have at most {IdempotencyRecord.MaxKeyLength} characters.");
+                "idempotency.invalid_key",
+                $"Header {KeyHeader} must have one value with at most {IdempotencyRecord.MaxKeyLength} characters.");
         }
 
         context.HttpContext.Features.Set(new IdempotencyRequest(key, await HashAsync(request)));
@@ -32,8 +35,9 @@ internal sealed class IdempotencyFilter : IEndpointFilter
         return await next(context);
     }
 
-    // SHA-256 of "{method} {path}\n{body}". The path as sent, not the route template: reversing two different
-    // entries with the same key must be a mismatch, not a replay.
+    // SHA-256 of "{method} {path}\n{body}". The path, not the route template: reversing two different entries
+    // with the same key must be a mismatch, not a replay. In lower case, because routing ignores case. The query
+    // string is left out, because no write route reads it. The body must be resent byte for byte.
     private static async Task<string> HashAsync(HttpRequest request)
     {
         // Model binding has already read the body. Program.cs enables buffering, so it can be read again.
@@ -41,7 +45,9 @@ internal sealed class IdempotencyFilter : IEndpointFilter
         using var reader = new StreamReader(request.Body, Encoding.UTF8, leaveOpen: true);
         var body = await reader.ReadToEndAsync(request.HttpContext.RequestAborted);
 
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{request.Method} {request.Path}\n{body}")));
+        var path = request.Path.Value?.ToLowerInvariant();
+
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{request.Method} {path}\n{body}")));
     }
 
     private static IResult BadRequest(string code, string detail) =>
