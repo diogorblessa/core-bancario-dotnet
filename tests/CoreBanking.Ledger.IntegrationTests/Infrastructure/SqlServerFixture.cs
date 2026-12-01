@@ -48,10 +48,17 @@ public sealed class SqlServerFixture : IAsyncLifetime
     public LedgerScope CreateScope() =>
         new((_services ?? throw new InvalidOperationException("Fixture not initialized.")).CreateAsyncScope());
 
+    // Every POST from this client gets a new Idempotency-Key unless the test sets one.
+    public HttpClient CreateApiClient() => Api.CreateDefaultClient(new IdempotencyKeyHandler());
+
+    public HttpClient CreateApiClientWithoutKeys() => Api.CreateClient();
+
+    // The API's root services, for tests that call HandlerRunner directly.
+    public IServiceProvider ApiServices => Api.Services;
+
     // The API runs in memory, created once on first use and pointed at the same database.
-    public HttpClient CreateApiClient() =>
-        (_api ??= new LedgerApiFactory(_connectionString ?? throw new InvalidOperationException("Fixture not initialized.")))
-            .CreateClient();
+    private LedgerApiFactory Api =>
+        _api ??= new LedgerApiFactory(_connectionString ?? throw new InvalidOperationException("Fixture not initialized."));
 
     public async ValueTask DisposeAsync()
     {

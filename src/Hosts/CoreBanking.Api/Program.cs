@@ -24,6 +24,14 @@ var app = builder.Build();
 
 app.UseExceptionHandler();
 
+// Model binding reads the body before endpoint filters run. Buffering lets IdempotencyFilter read it again.
+app.Use((context, next) =>
+{
+    context.Request.EnableBuffering();
+
+    return next(context);
+});
+
 app.MapHealthChecks("/health");
 app.MapLedgerEndpoints();
 
