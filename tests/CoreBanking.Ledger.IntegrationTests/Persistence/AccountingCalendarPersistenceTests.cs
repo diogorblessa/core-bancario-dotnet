@@ -12,11 +12,11 @@ public sealed class AccountingCalendarPersistenceTests(SqlServerFixture fixture)
     {
         var ct = TestContext.Current.CancellationToken;
 
-        // A period far in the past, so other tests can still book today and yesterday.
-        var period = AccountingPeriod.Parse("2000-01");
+        AccountingPeriod period;
 
         await using (var writer = fixture.CreateScope())
         {
+            period = await writer.NextPeriodToCloseAsync(ct);
             var calendar = await writer.Calendars.GetAsync(ct);
             calendar.Close(period, LedgerClock.Today(TimeProvider.System));
             await writer.UnitOfWork.SaveChangesAsync(ct);
