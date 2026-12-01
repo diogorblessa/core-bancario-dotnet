@@ -1,44 +1,54 @@
 using CoreBanking.Api.ErrorHandling;
+using CoreBanking.Api.Idempotency;
 using CoreBanking.Ledger.Application.Abstractions;
+using CoreBanking.Ledger.Application.Deposits;
+using CoreBanking.Ledger.Application.Idempotency;
+using CoreBanking.Ledger.Application.Postings;
+using CoreBanking.Ledger.Infrastructure.Persistence;
+using CoreBanking.Ledger.IntegrationTests.Infrastructure;
 
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CoreBanking.Ledger.IntegrationTests.Api;
 
-// No database here: a scoped probe stands in for the handler and its DbContext.
-public sealed class HandlerRunnerTests
+// Each attempt opens a transaction, so these tests need the database. The DbContext stands in for the handler:
+// a different instance on each attempt proves that each attempt has its own scope.
+[Collection(SqlServerCollection.Name)]
+public sealed class HandlerRunnerTests(SqlServerFixture fixture)
 {
+    private readonly HandlerRunner _runner = fixture.ApiServices.GetRequiredService<HandlerRunner>();
+
     [Fact]
     public async Task Conflict_RetriesWithHandlerFromNewScope()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var services = new ServiceCollection().AddScoped<ScopedProbe>().BuildServiceProvider();
-        var runner = new HandlerRunner(services.GetRequiredService<IServiceScopeFactory>());
-        var seen = new List<ScopedProbe>();
+        var seen = new List<LedgerDbContext>();
 
-        var result = await runner.RunAsync<ScopedProbe, string>(
-            (probe, _) =>
+        var response = await _runner.RunAsync<LedgerDbContext, string>(
+            NewRequest(),
+            StatusCodes.Status201Created,
+            (db, _) =>
             {
-                seen.Add(probe);
+                seen.Add(db);
 
                 return seen.Count < 3 ? throw new ConcurrencyConflictException() : Task.FromResult("ok");
             },
             ct);
 
-        Assert.Equal("ok", result);
+        Assert.Equal(new IdempotentResponse(StatusCodes.Status201Created, "\"ok\"", Replayed: false), response);
         Assert.Equal(3, seen.Distinct().Count());
-        Assert.All(seen, probe => Assert.True(probe.Disposed));
     }
 
     [Fact]
     public async Task ConflictOnEveryAttempt_ThrowsAfterThreeAttempts()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var services = new ServiceCollection().AddScoped<ScopedProbe>().BuildServiceProvider();
-        var runner = new HandlerRunner(services.GetRequiredService<IServiceScopeFactory>());
         var attempts = 0;
 
-        await Assert.ThrowsAsync<ConcurrencyConflictException>(() => runner.RunAsync<ScopedProbe>(
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(() => _runner.RunAsync<LedgerDbContext>(
+            NewRequest(),
             (_, _) =>
             {
                 attempts++;
@@ -50,10 +60,51 @@ public sealed class HandlerRunnerTests
         Assert.Equal(3, attempts);
     }
 
-    private sealed class ScopedProbe : IDisposable
+    // Another request saves the same key while this one is still running: the primary key rejects this one,
+    // its deposit is rolled back with it, and the next attempt replays the other request's response.
+    [Fact]
+    public async Task KeySavedByAnotherRequest_RollsBackAndReplaysIt()
     {
-        public bool Disposed { get; private set; }
+        var ct = TestContext.Current.CancellationToken;
+        Guid accountId;
 
-        public void Dispose() => Disposed = true;
+        await using (var setup = fixture.CreateScope())
+        {
+            accountId = (await setup.CreateCustomerAsync(ct)).AccountId;
+        }
+
+        var http = NewRequest();
+        var request = http.Features.GetRequiredFeature<IdempotencyRequest>();
+        var winner = IdempotencyRecord.Create(
+            request.Key, request.RequestHash, StatusCodes.Status201Created, """{"winner":true}""", DateTimeOffset.UtcNow);
+
+        var response = await _runner.RunAsync<DepositHandler, PostingResult>(
+            http,
+            StatusCodes.Status201Created,
+            async (handler, token) =>
+            {
+                var posted = await handler.HandleAsync(new DepositCommand(accountId, 100m, null, "EXT-RACE", null), token);
+
+                await using var other = fixture.CreateScope();
+                other.Idempotency.Add(winner);
+                await other.UnitOfWork.SaveChangesAsync(token);
+
+                return posted;
+            },
+            ct);
+
+        Assert.Equal(new IdempotentResponse(StatusCodes.Status201Created, """{"winner":true}""", Replayed: true), response);
+
+        await using var reader = fixture.CreateScope();
+        Assert.True((await reader.Accounts.GetByIdAsync(accountId, ct))!.CurrentBalance.IsZero);
+    }
+
+    // IdempotencyFilter puts the key and the hash on the request before the endpoint runs.
+    private static DefaultHttpContext NewRequest()
+    {
+        var http = new DefaultHttpContext();
+        http.Features.Set(new IdempotencyRequest(Guid.NewGuid().ToString(), new string('0', 64)));
+
+        return http;
     }
 }

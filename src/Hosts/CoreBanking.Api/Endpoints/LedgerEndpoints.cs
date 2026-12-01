@@ -1,4 +1,5 @@
 using CoreBanking.Api.ErrorHandling;
+using CoreBanking.Api.Idempotency;
 using CoreBanking.Api.Requests;
 using CoreBanking.Ledger.Application.Abstractions;
 using CoreBanking.Ledger.Application.Accounts;
@@ -16,19 +17,20 @@ using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace CoreBanking.Api.Endpoints;
 
-// Writes go through HandlerRunner (new scope and retry on each attempt). Reads use the request's scope.
-// Errors are exceptions, turned into ProblemDetails by LedgerExceptionHandler.
+// Writes need an Idempotency-Key and go through HandlerRunner (new scope, transaction and retry on each attempt).
+// Reads use the request's scope. Errors are exceptions, turned into ProblemDetails by LedgerExceptionHandler.
 public static class LedgerEndpoints
 {
     public static IEndpointRouteBuilder MapLedgerEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/customers", CreateCustomerAsync);
-        app.MapPost("/deposits", DepositAsync);
-        app.MapPost("/withdrawals", WithdrawAsync);
-        app.MapPost("/transfers", TransferAsync);
-        app.MapPost("/journal-entries/{id:guid}/reversal", ReverseAsync);
-        app.MapPost("/accounts/{id:guid}/close", CloseAccountAsync);
-        app.MapPost("/periods/{period}/close", ClosePeriodAsync);
+        var writes = app.MapGroup(string.Empty).AddEndpointFilter<IdempotencyFilter>();
+        writes.MapPost("/customers", CreateCustomerAsync);
+        writes.MapPost("/deposits", DepositAsync);
+        writes.MapPost("/withdrawals", WithdrawAsync);
+        writes.MapPost("/transfers", TransferAsync);
+        writes.MapPost("/journal-entries/{id:guid}/reversal", ReverseAsync);
+        writes.MapPost("/accounts/{id:guid}/close", CloseAccountAsync);
+        writes.MapPost("/periods/{period}/close", ClosePeriodAsync);
         app.MapGet("/periods/{period}", GetPeriodAsync);
         app.MapGet("/accounts/{id:guid}/balance", GetBalanceAsync);
         app.MapGet("/accounts/{id:guid}/entries", GetEntriesAsync);
@@ -36,8 +38,8 @@ public static class LedgerEndpoints
         return app;
     }
 
-    private static async Task<Created<CustomerCreated>> CreateCustomerAsync(
-        CreateCustomerRequest request, HandlerRunner runner, CancellationToken ct)
+    private static Task<IdempotentResponse> CreateCustomerAsync(
+        CreateCustomerRequest request, HandlerRunner runner, HttpContext http, CancellationToken ct)
     {
         // CpfNumber.Parse expects a string, so a missing document is rejected here.
         if (string.IsNullOrWhiteSpace(request.Document))
@@ -46,70 +48,62 @@ public static class LedgerEndpoints
         }
 
         var command = new CreateCustomerCommand(request.Name ?? string.Empty, request.Document);
-        var created = await runner.RunAsync<CreateCustomerHandler, CustomerCreated>(
-            (handler, token) => handler.HandleAsync(command, token), ct);
 
         // No Location header: there is no GET route for a customer yet.
-        return TypedResults.Created(default(string), created);
+        return runner.RunAsync<CreateCustomerHandler, CustomerCreated>(
+            http, StatusCodes.Status201Created, (handler, token) => handler.HandleAsync(command, token), ct);
     }
 
-    private static async Task<Created<PostingResult>> DepositAsync(
-        DepositRequest request, HandlerRunner runner, CancellationToken ct)
+    private static Task<IdempotentResponse> DepositAsync(
+        DepositRequest request, HandlerRunner runner, HttpContext http, CancellationToken ct)
     {
         var command = new DepositCommand(
             request.AccountId, request.Amount, request.BookingDate, request.ExternalReference ?? string.Empty, request.Description);
-        var result = await runner.RunAsync<DepositHandler, PostingResult>(
-            (handler, token) => handler.HandleAsync(command, token), ct);
 
-        return TypedResults.Created(default(string), result);
+        return runner.RunAsync<DepositHandler, PostingResult>(
+            http, StatusCodes.Status201Created, (handler, token) => handler.HandleAsync(command, token), ct);
     }
 
-    private static async Task<Created<PostingResult>> WithdrawAsync(
-        WithdrawalRequest request, HandlerRunner runner, CancellationToken ct)
+    private static Task<IdempotentResponse> WithdrawAsync(
+        WithdrawalRequest request, HandlerRunner runner, HttpContext http, CancellationToken ct)
     {
         var command = new WithdrawalCommand(
             request.AccountId, request.Amount, request.BookingDate, request.ExternalReference ?? string.Empty, request.Description);
-        var result = await runner.RunAsync<WithdrawalHandler, PostingResult>(
-            (handler, token) => handler.HandleAsync(command, token), ct);
 
-        return TypedResults.Created(default(string), result);
+        return runner.RunAsync<WithdrawalHandler, PostingResult>(
+            http, StatusCodes.Status201Created, (handler, token) => handler.HandleAsync(command, token), ct);
     }
 
-    private static async Task<Created<PostingResult>> TransferAsync(
-        TransferRequest request, HandlerRunner runner, CancellationToken ct)
+    private static Task<IdempotentResponse> TransferAsync(
+        TransferRequest request, HandlerRunner runner, HttpContext http, CancellationToken ct)
     {
         var command = new TransferCommand(
             request.FromAccountId, request.ToAccountId, request.Amount, request.BookingDate, request.Description);
-        var result = await runner.RunAsync<TransferHandler, PostingResult>(
-            (handler, token) => handler.HandleAsync(command, token), ct);
 
-        return TypedResults.Created(default(string), result);
+        return runner.RunAsync<TransferHandler, PostingResult>(
+            http, StatusCodes.Status201Created, (handler, token) => handler.HandleAsync(command, token), ct);
     }
 
-    private static async Task<Created<PostingResult>> ReverseAsync(Guid id, HandlerRunner runner, CancellationToken ct)
-    {
-        var result = await runner.RunAsync<ReverseJournalEntryHandler, PostingResult>(
-            (handler, token) => handler.HandleAsync(new ReverseJournalEntryCommand(id), token), ct);
+    private static Task<IdempotentResponse> ReverseAsync(
+        Guid id, HandlerRunner runner, HttpContext http, CancellationToken ct) =>
+        runner.RunAsync<ReverseJournalEntryHandler, PostingResult>(
+            http,
+            StatusCodes.Status201Created,
+            (handler, token) => handler.HandleAsync(new ReverseJournalEntryCommand(id), token),
+            ct);
 
-        return TypedResults.Created(default(string), result);
-    }
+    private static Task<IdempotentResponse> CloseAccountAsync(
+        Guid id, HandlerRunner runner, HttpContext http, CancellationToken ct) =>
+        runner.RunAsync<CloseAccountHandler>(
+            http, (handler, token) => handler.HandleAsync(new CloseAccountCommand(id), token), ct);
 
-    private static async Task<NoContent> CloseAccountAsync(Guid id, HandlerRunner runner, CancellationToken ct)
-    {
-        await runner.RunAsync<CloseAccountHandler>(
-            (handler, token) => handler.HandleAsync(new CloseAccountCommand(id), token), ct);
-
-        return TypedResults.NoContent();
-    }
-
-    private static async Task<Ok<AccountingPeriodView>> ClosePeriodAsync(
-        string period, HandlerRunner runner, CancellationToken ct)
-    {
-        var result = await runner.RunAsync<CloseAccountingPeriodHandler, AccountingPeriodView>(
-            (handler, token) => handler.HandleAsync(new CloseAccountingPeriodCommand(period), token), ct);
-
-        return TypedResults.Ok(result);
-    }
+    private static Task<IdempotentResponse> ClosePeriodAsync(
+        string period, HandlerRunner runner, HttpContext http, CancellationToken ct) =>
+        runner.RunAsync<CloseAccountingPeriodHandler, AccountingPeriodView>(
+            http,
+            StatusCodes.Status200OK,
+            (handler, token) => handler.HandleAsync(new CloseAccountingPeriodCommand(period), token),
+            ct);
 
     private static async Task<Ok<AccountingPeriodView>> GetPeriodAsync(
         string period, GetAccountingPeriodHandler handler, CancellationToken ct) =>
