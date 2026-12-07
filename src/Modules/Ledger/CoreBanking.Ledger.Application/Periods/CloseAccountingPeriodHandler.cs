@@ -12,7 +12,7 @@ public sealed class CloseAccountingPeriodHandler(
     public async Task<AccountingPeriodView> HandleAsync(CloseAccountingPeriodCommand command, CancellationToken ct)
     {
         var period = AccountingPeriod.Parse(command.Period);
-        var calendar = await calendars.GetAsync(ct);
+        var calendar = await calendars.GetForUpdateAsync(ct);
 
         calendar.Close(period, LedgerClock.Today(time));
         await unitOfWork.SaveChangesAsync(ct);
