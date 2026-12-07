@@ -1,5 +1,8 @@
 name: core-bancario
 
+# Same connection string for the migrator and the API (YAML anchor).
+x-ledger-connection: &ledger-connection "Server=sqlserver,1433;Database=CoreBanking;User Id=sa;Password=${MSSQL_SA_PASSWORD:-CoreBanking_Dev_2026!};TrustServerCertificate=True"
+
 services:
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2025-latest
@@ -19,15 +22,32 @@ services:
       retries: 10
       start_period: 20s
 
+  # Runs once: applies the ledger migrations and exits with code 0.
+  ledger-migrator:
+    build:
+      context: .
+      dockerfile: src/Hosts/CoreBanking.Api/Dockerfile
+      target: migrator
+    environment:
+      ConnectionStrings__Ledger: *ledger-connection
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+
   api:
     build:
       context: .
       dockerfile: src/Hosts/CoreBanking.Api/Dockerfile
+      target: runtime
+    environment:
+      ConnectionStrings__Ledger: *ledger-connection
     ports:
       - "8080:8080"
     depends_on:
       sqlserver:
         condition: service_healthy
+      ledger-migrator:
+        condition: service_completed_successfully
 
 volumes:
   sqlserver-data:

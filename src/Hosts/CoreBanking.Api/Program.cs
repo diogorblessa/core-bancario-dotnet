@@ -4,10 +4,14 @@ using CoreBanking.Api.Endpoints;
 using CoreBanking.Api.ErrorHandling;
 using CoreBanking.Api.Json;
 using CoreBanking.Ledger.Infrastructure;
+using CoreBanking.Ledger.Infrastructure.Persistence;
+
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddHealthChecks();
+// "ready" checks run only on /health/ready. The check opens a connection to the ledger database.
+builder.Services.AddHealthChecks().AddDbContextCheck<LedgerDbContext>(tags: ["ready"]);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddLedgerModule(builder.Configuration);
 builder.Services.AddSingleton<HandlerRunner>();
@@ -35,7 +39,9 @@ app.Use((context, next) =>
     return next(context);
 });
 
-app.MapHealthChecks("/health");
+// Liveness runs no checks: the process answers, so it is alive. Readiness also needs the database.
+app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
+app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 app.MapLedgerEndpoints();
 
 app.Run();

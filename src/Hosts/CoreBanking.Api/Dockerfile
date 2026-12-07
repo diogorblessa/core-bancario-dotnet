@@ -14,6 +14,20 @@ RUN dotnet restore src/Hosts/CoreBanking.Api/CoreBanking.Api.csproj
 COPY src/ src/
 RUN dotnet publish src/Hosts/CoreBanking.Api/CoreBanking.Api.csproj -c Release -o /app --no-restore
 
+# Migrations bundle: one executable that applies the ledger migrations and exits.
+# The startup project is Infrastructure, which has the design-time DbContext factory.
+FROM build AS migrator-build
+COPY .config/dotnet-tools.json .config/
+RUN dotnet tool restore
+RUN dotnet ef migrations bundle     --project src/Modules/Ledger/CoreBanking.Ledger.Infrastructure     --startup-project src/Modules/Ledger/CoreBanking.Ledger.Infrastructure     --configuration Release     --output /bundle/ledger-migrator
+
+FROM mcr.microsoft.com/dotnet/runtime:10.0 AS migrator
+WORKDIR /app
+COPY --from=migrator-build /bundle/ledger-migrator .
+USER $APP_UID
+# Shell form so the connection string comes from the same variable the API reads.
+ENTRYPOINT ["/bin/sh", "-c", "exec ./ledger-migrator --connection \"$ConnectionStrings__Ledger\""]
+
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app .
