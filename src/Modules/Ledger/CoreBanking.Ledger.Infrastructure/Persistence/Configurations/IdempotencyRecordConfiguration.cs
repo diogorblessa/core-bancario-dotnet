@@ -9,13 +9,17 @@ internal sealed class IdempotencyRecordConfiguration : IEntityTypeConfiguration<
 {
     public const string PrimaryKey = "PK_IdempotencyRecords";
 
+    public const string KeyCollation = "Latin1_General_100_BIN2";
+
     public void Configure(EntityTypeBuilder<IdempotencyRecord> builder)
     {
         builder.ToTable("IdempotencyRecords");
 
         // The key itself is the primary key: one row per key, enforced by the database.
         builder.HasKey(r => r.Key).IsClustered(false).HasName(PrimaryKey);
-        builder.Property(r => r.Key).HasMaxLength(IdempotencyRecord.MaxKeyLength);
+        // Binary collation: the key is compared byte for byte, like the sp_getapplock lock taken on it.
+        // With the database's case-insensitive collation, "Key-A" would find the record saved for "key-a".
+        builder.Property(r => r.Key).HasMaxLength(IdempotencyRecord.MaxKeyLength).UseCollation(KeyCollation);
 
         // SHA-256 in hexadecimal.
         builder.Property(r => r.RequestHash).HasMaxLength(64).IsUnicode(false);
