@@ -23,6 +23,9 @@ internal sealed class LedgerExceptionHandler(IProblemDetailsService problemDetai
 
             // Only reaches here after HandlerRunner used up its attempts.
             ConcurrencyConflictException => (StatusCodes.Status409Conflict, "concurrency.conflict"),
+
+            // Malformed JSON, an invalid date or a number out of range: usually 400, or 415 for a wrong content type.
+            BadHttpRequestException badRequest => (badRequest.StatusCode, "request.invalid"),
             _ => null,
         };
 
