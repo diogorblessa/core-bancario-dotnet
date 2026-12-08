@@ -142,4 +142,15 @@ public class AccountingCalendarTests
 
         Assert.Equal(AccountingPeriod.Parse("2026-02"), calendar.NextToClose);
     }
+
+    [Fact]
+    public void LastRepresentableMonth_IsNotClosedAndCannotBeClosedOutOfOrder()
+    {
+        var calendar = CalendarClosedThrough("2026-10");
+        var last = AccountingPeriod.Parse("9999-12");
+
+        Assert.False(calendar.IsClosed(last));
+        var ex = Assert.Throws<DomainException>(() => calendar.Close(last, Today));
+        Assert.Equal("period.out_of_order", ex.Code);
+    }
 }

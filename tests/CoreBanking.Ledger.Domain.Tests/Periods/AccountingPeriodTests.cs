@@ -60,4 +60,11 @@ public class AccountingPeriodTests
         Assert.True(period.Contains(new DateOnly(2026, 10, 31)));
         Assert.False(period.Contains(new DateOnly(2026, 11, 1)));
     }
+
+    // The last representable month: its end date must not go through the month after it.
+    [Fact]
+    public void EndDate_InDecember9999_IsLastDayOfTheMonth()
+    {
+        Assert.Equal(new DateOnly(9999, 12, 31), AccountingPeriod.Parse("9999-12").EndDate);
+    }
 }
