@@ -29,5 +29,5 @@ Para garantir que um saque não deixe a conta negativa com requisições simult�
 ## Consequências
 
 - Requisições de clientes diferentes não disputam nenhuma linha. A concorrência otimista só atua onde há conflito real: dois saques na mesma conta de cliente.
-- O saldo de uma conta interna custa uma consulta de soma. Ela é indexada por conta e por data contábil, e é usada na conciliação e no relatório, que não estão no caminho de cada operação.
+- O saldo de uma conta interna custa uma consulta de soma, usada na conciliação e no relatório, que não estão no caminho de cada operação. Hoje ela usa o índice de `Postings` por conta, criado para a chave estrangeira. A data contábil fica em `JournalEntries` e não tem índice. Um índice de cobertura fica para quando houver volume que o justifique, medido com o plano de execução ([auditoria da fase 1](../auditoria/2026-12-07-auditoria-fase-1.md), DEBT-004).
 - Duas formas de obter saldo convivem: o campo armazenado (clientes) e o cálculo pelas partidas (internas e saldos em datas passadas). A conciliação da fase 2 confere que as duas formas batem.
