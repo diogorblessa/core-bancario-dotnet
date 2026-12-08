@@ -4,6 +4,8 @@ using System.Net.Http.Json;
 using CoreBanking.Ledger.Application.Postings;
 using CoreBanking.Ledger.IntegrationTests.Infrastructure;
 
+using Microsoft.EntityFrameworkCore;
+
 namespace CoreBanking.Ledger.IntegrationTests.Api;
 
 [Collection(SqlServerCollection.Name)]
@@ -106,5 +108,33 @@ public sealed class PostingEndpointTests(SqlServerFixture fixture)
             ct);
 
         await response.AssertProblemAsync(422, "entry.booking_date_before_calendar_start", ct);
+    }
+
+    // A refused transfer changes nothing: neither account moves and no event is written.
+    [Fact]
+    public async Task Post_TransferRefused_LeavesBothAccountsAndOutboxUnchanged()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var from = await _client.CreateCustomerAsync(ct);
+        var to = await _client.CreateCustomerAsync(ct);
+        await _client.DepositAsync(from.AccountId, 10m, ct);
+        var eventsBefore = await EventsMentioningAsync(from.AccountId, ct);
+
+        var response = await _client.PostAsJsonAsync(
+            "/transfers", new { fromAccountId = from.AccountId, toAccountId = to.AccountId, amount = 25m }, ct);
+
+        await response.AssertProblemAsync(422, "account.insufficient_balance", ct);
+        await using var scope = fixture.CreateScope();
+        Assert.Equal(10m, (await scope.Accounts.GetByIdAsync(from.AccountId, ct))!.CurrentBalance.Amount);
+        Assert.True((await scope.Accounts.GetByIdAsync(to.AccountId, ct))!.CurrentBalance.IsZero);
+        Assert.Equal(eventsBefore, await EventsMentioningAsync(from.AccountId, ct));
+        Assert.Equal(0, await EventsMentioningAsync(to.AccountId, ct));
+    }
+
+    private async Task<int> EventsMentioningAsync(Guid accountId, CancellationToken ct)
+    {
+        await using var scope = fixture.CreateScope();
+
+        return await scope.Db.OutboxMessages.CountAsync(m => m.Payload.Contains(accountId.ToString()), ct);
     }
 }
