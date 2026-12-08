@@ -40,9 +40,9 @@ public sealed class LedgerScope(AsyncServiceScope scope) : IAsyncDisposable
             .HandleAsync(new DepositCommand(accountId, amount, bookingDate, "EXT-TEST", null), ct);
     }
 
-    // Tests share one calendar, so each test closes whichever period comes next. The first one is far in the past.
+    // Tests share one calendar, so each test closes whichever period comes next, starting at the seeded 2026-01.
     public async Task<AccountingPeriod> NextPeriodToCloseAsync(CancellationToken ct) =>
-        (await Calendars.GetAsync(ct)).LastClosed?.Next() ?? AccountingPeriod.Parse("2000-01");
+        (await Calendars.GetAsync(ct)).NextToClose;
 
     public ValueTask DisposeAsync() => scope.DisposeAsync();
 

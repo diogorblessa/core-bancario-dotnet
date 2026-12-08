@@ -93,4 +93,18 @@ public sealed class PostingEndpointTests(SqlServerFixture fixture)
 
         await response.AssertProblemAsync(422, "money.out_of_range", ct);
     }
+
+    [Fact]
+    public async Task Post_DepositBeforeCalendarStart_Returns422WithCode()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var customer = await _client.CreateCustomerAsync(ct);
+
+        var response = await _client.PostAsJsonAsync(
+            "/deposits",
+            new { accountId = customer.AccountId, amount = 10m, bookingDate = "0001-01-01", externalReference = "EXT-API" },
+            ct);
+
+        await response.AssertProblemAsync(422, "entry.booking_date_before_calendar_start", ct);
+    }
 }
