@@ -26,7 +26,11 @@ internal sealed partial class LedgerExceptionHandler(
             // Only reaches here after HandlerRunner used up its attempts.
             ConcurrencyConflictException => (StatusCodes.Status409Conflict, "concurrency.conflict"),
 
-            // Malformed JSON, an invalid date or a number out of range: usually 400, or 415 for a wrong content type.
+            // A request without a Content-Type. A wrong one is rejected earlier, by routing (see Program.cs).
+            BadHttpRequestException { StatusCode: StatusCodes.Status415UnsupportedMediaType } =>
+                (StatusCodes.Status415UnsupportedMediaType, "request.unsupported_media_type"),
+
+            // Malformed JSON, an invalid date or a number out of range.
             BadHttpRequestException badRequest => (badRequest.StatusCode, "request.invalid"),
             _ => null,
         };

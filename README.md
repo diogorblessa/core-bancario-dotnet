@@ -144,7 +144,10 @@ Os logs da API saem em JSON no console (`docker compose logs api`). O `TraceId` 
 | 400 | `idempotency.key_required` | Escrita sem o header `Idempotency-Key` |
 | 400 | `idempotency.invalid_key` | Header com mais de um valor ou com mais de 100 caracteres |
 | 400 | `request.invalid` | JSON malformado, data inválida ou número fora do intervalo do tipo |
+| 404 | `request.route_not_found` | Rota inexistente |
 | 404 | `account.not_found`, `journal_entry.not_found` | Conta ou lançamento inexistente |
+| 405 | `request.method_not_allowed` | Método HTTP que a rota não aceita |
+| 415 | `request.unsupported_media_type` | Corpo sem `Content-Type: application/json` |
 | 409 | `concurrency.conflict` | Conflito de concorrência que persistiu depois das 3 tentativas |
 | 422 | `idempotency.key_reuse_mismatch` | Chave já usada com outra requisição |
 | 422 | `customer.name_required`, `customer.name_too_long` | Nome vazio ou com mais de 200 caracteres |
