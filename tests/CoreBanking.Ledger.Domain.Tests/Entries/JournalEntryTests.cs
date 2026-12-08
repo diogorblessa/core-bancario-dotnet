@@ -204,4 +204,13 @@ public class JournalEntryTests
 
         Assert.Equal("entry.cannot_reverse_reversal", ex.Code);
     }
+
+    // The ledger stores amounts as decimal(19,2): anything larger is refused before it reaches the database.
+    [Fact]
+    public void Create_AmountAboveMaxStored_Throws()
+    {
+        var ex = Assert.Throws<DomainException>(() => CreateDeposit(100_000_000_000_000_000m));
+
+        Assert.Equal("money.out_of_range", ex.Code);
+    }
 }

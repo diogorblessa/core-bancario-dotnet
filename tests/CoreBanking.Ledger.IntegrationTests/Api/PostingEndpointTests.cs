@@ -82,4 +82,15 @@ public sealed class PostingEndpointTests(SqlServerFixture fixture)
 
         return posted;
     }
+
+    [Fact]
+    public async Task Post_DepositAboveMaxStored_Returns422WithCode()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var customer = await _client.CreateCustomerAsync(ct);
+
+        var response = await _client.PostDepositAsync(customer.AccountId, 100_000_000_000_000_000m, ct);
+
+        await response.AssertProblemAsync(422, "money.out_of_range", ct);
+    }
 }
