@@ -60,4 +60,16 @@ public sealed class AccountEndpointTests(SqlServerFixture fixture)
         Assert.Equal("Credit", line.GetProperty("side").GetString());
         Assert.Equal("100.00", line.GetProperty("amount").GetRawText());
     }
+
+    [Fact]
+    public async Task Get_EntriesWithPageBeyondIntRange_Returns422WithCode()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var customer = await _client.CreateCustomerAsync(ct);
+
+        var response = await _client.GetAsync(
+            $"/accounts/{customer.AccountId}/entries?page={int.MaxValue}&pageSize=200", ct);
+
+        await response.AssertProblemAsync(422, "query.invalid_page", ct);
+    }
 }
