@@ -77,6 +77,41 @@ public sealed class OutboxTests(SqlServerFixture fixture)
         Assert.Empty(await OutboxMessagesForAsync(reader, secondReversal.Id, ct));
     }
 
+    [Fact]
+    public async Task SaveReversal_EventCarriesOriginalAndInvertedSides()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Guid accountId;
+        Guid entryId;
+        Guid reversalId;
+
+        await using (var scope = fixture.CreateScope())
+        {
+            accountId = (await scope.CreateCustomerAsync(ct)).AccountId;
+            entryId = (await scope.DepositAsync(accountId, 100m, Today, ct)).JournalEntryId;
+        }
+
+        await using (var scope = fixture.CreateScope())
+        {
+            var original = await scope.Entries.GetByIdAsync(entryId, ct);
+            var reversal = original!.CreateReversal(Today, DateTimeOffset.UtcNow);
+            scope.Entries.Add(reversal);
+            await scope.UnitOfWork.SaveChangesAsync(ct);
+            reversalId = reversal.Id;
+        }
+
+        await using var reader = fixture.CreateScope();
+        var message = Assert.Single(await OutboxMessagesForAsync(reader, reversalId, ct));
+        var posted = JsonSerializer.Deserialize<JournalEntryPosted>(message.Payload, JsonSerializerOptions.Web);
+
+        Assert.NotNull(posted);
+        Assert.Equal(reversalId, posted.JournalEntryId);
+        Assert.Equal(entryId, posted.ReversalOf);
+        Assert.Equal(2, posted.Lines.Count);
+        Assert.Contains(posted.Lines, l => l.AccountId == accountId && l.Side == "Debit" && l.Amount == 100m);
+        Assert.Contains(posted.Lines, l => l.AccountCode == ChartOfAccounts.SettlementAccount && l.Side == "Credit" && l.Amount == 100m);
+    }
+
     // The payload is JSON; the entry id appears in it as a lowercase GUID.
     private static Task<List<OutboxMessage>> OutboxMessagesForAsync(LedgerScope scope, Guid entryId, CancellationToken ct) =>
         scope.Db.OutboxMessages

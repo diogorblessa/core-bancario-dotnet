@@ -29,7 +29,8 @@ namespace CoreBanking.Ledger.Infrastructure.Persistence.Migrations
                 {
                     b.Property<string>("Key")
                         .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
+                        .HasColumnType("nvarchar(100)")
+                        .UseCollation("Latin1_General_100_BIN2");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
@@ -225,6 +226,12 @@ namespace CoreBanking.Ledger.Infrastructure.Persistence.Migrations
                     b.Property<int>("Id")
                         .HasColumnType("int");
 
+                    b.Property<string>("FirstPeriod")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(7)");
+
                     b.Property<string>("LastClosed")
                         .HasMaxLength(7)
                         .IsUnicode(false)
@@ -237,7 +244,8 @@ namespace CoreBanking.Ledger.Infrastructure.Persistence.Migrations
                     b.HasData(
                         new
                         {
-                            Id = 1
+                            Id = 1,
+                            FirstPeriod = "2026-01"
                         });
                 });
 

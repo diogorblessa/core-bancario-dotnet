@@ -38,7 +38,8 @@ public sealed class LedgerDbContext(DbContextOptions<LedgerDbContext> options) :
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(LedgerDbContext).Assembly);
     }
 
-    // Every Money property becomes decimal(19,2). Reading goes through Money.Of, so a bad value fails loudly.
+    // Every Money property becomes decimal(19,2), whose largest value is Money.MaxStoredAmount.
+    // Reading goes through Money.Of, so a bad value fails loudly.
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
         configurationBuilder.Properties<Money>().HaveConversion<MoneyConverter>().HavePrecision(19, 2);
 

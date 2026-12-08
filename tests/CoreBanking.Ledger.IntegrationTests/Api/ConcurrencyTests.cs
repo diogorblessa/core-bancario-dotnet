@@ -3,7 +3,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 
+using CoreBanking.Ledger.Domain.Accounts;
 using CoreBanking.Ledger.IntegrationTests.Infrastructure;
+
+using Microsoft.EntityFrameworkCore;
 
 namespace CoreBanking.Ledger.IntegrationTests.Api;
 
@@ -30,6 +33,7 @@ public sealed class ConcurrencyTests(SqlServerFixture fixture)
         var succeeded = responses.Count(r => r.StatusCode == HttpStatusCode.Created);
         Assert.InRange(succeeded, 1, 10);
         Assert.Equal(Brl(100m - (10m * succeeded)), await BalanceAsync(customer.AccountId, ct));
+        await AssertStoredBalanceMatchesPostingsAsync(customer.AccountId, ct);
 
         foreach (var failed in responses.Where(r => r.StatusCode != HttpStatusCode.Created))
         {
@@ -62,6 +66,70 @@ public sealed class ConcurrencyTests(SqlServerFixture fixture)
         {
             Assert.Equal("10.00", await BalanceAsync(accountId, ct));
         }
+    }
+
+    // Transfers in both directions lock the two accounts in opposite orders: no deadlock, no 500, no money created or lost.
+    [Fact]
+    public async Task ParallelTransfersBothDirections_ConserveMoney()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var a = await _client.CreateCustomerAsync(ct);
+        var b = await _client.CreateCustomerAsync(ct);
+        await _client.DepositAsync(a.AccountId, 100m, ct);
+        await _client.DepositAsync(b.AccountId, 100m, ct);
+
+        var aToB = Enumerable.Range(0, 10).Select(_ => TransferAsync(a.AccountId, b.AccountId, 5m, ct));
+        var bToA = Enumerable.Range(0, 10).Select(_ => TransferAsync(b.AccountId, a.AccountId, 5m, ct));
+        var responses = await Task.WhenAll(aToB.Concat(bToA));
+
+        // Neither account can run out of money here, so the only acceptable failure is a lost race.
+        foreach (var failed in responses.Where(r => r.StatusCode != HttpStatusCode.Created))
+        {
+            await failed.AssertProblemAsync(409, "concurrency.conflict", ct);
+        }
+
+        var balanceA = await AssertStoredBalanceMatchesPostingsAsync(a.AccountId, ct);
+        var balanceB = await AssertStoredBalanceMatchesPostingsAsync(b.AccountId, ct);
+        Assert.Equal(200m, balanceA + balanceB);
+    }
+
+    // Closing needs a zero balance and deposits need an open account: whichever commits first, the other is refused.
+    [Fact]
+    public async Task CloseRacingDeposits_ClosedAccountNeverHoldsMoney()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var customer = await _client.CreateCustomerAsync(ct);
+
+        var close = _client.PostAsync($"/accounts/{customer.AccountId}/close", null, ct);
+        var deposits = Enumerable.Range(0, 10).Select(_ => _client.PostDepositAsync(customer.AccountId, 1m, ct)).ToList();
+        await Task.WhenAll(deposits.Append(close));
+
+        var deposited = deposits.Count(d => d.Result.StatusCode == HttpStatusCode.Created);
+        var balance = await AssertStoredBalanceMatchesPostingsAsync(customer.AccountId, ct);
+        Assert.Equal(deposited, balance);
+
+        await using var scope = fixture.CreateScope();
+        var account = await scope.Db.Accounts.AsNoTracking().SingleAsync(x => x.Id == customer.AccountId, ct);
+        if (account.Status == AccountStatus.Closed)
+        {
+            Assert.Equal(0m, balance);
+        }
+    }
+
+    private Task<HttpResponseMessage> TransferAsync(Guid from, Guid to, decimal amount, CancellationToken ct) =>
+        _client.PostAsJsonAsync("/transfers", new { fromAccountId = from, toAccountId = to, amount }, ct);
+
+    // The stored balance (checked by every posting) must equal the sum of the postings (used by every query).
+    private async Task<decimal> AssertStoredBalanceMatchesPostingsAsync(Guid accountId, CancellationToken ct)
+    {
+        await using var scope = fixture.CreateScope();
+        var account = await scope.Db.Accounts.AsNoTracking().SingleAsync(x => x.Id == accountId, ct);
+        var totals = await scope.Accounts.GetPostingTotalsAsync(accountId, DateOnly.MaxValue, ct);
+        var fromPostings = Account.BalanceFrom(account.Nature, totals.Debits, totals.Credits);
+
+        Assert.Equal(fromPostings, account.CurrentBalance.Amount);
+
+        return fromPostings;
     }
 
     // Balances come as JSON numbers with 2 decimal places, such as 0.00.

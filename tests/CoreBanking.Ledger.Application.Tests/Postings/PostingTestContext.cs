@@ -3,6 +3,7 @@ using CoreBanking.Ledger.Application.Postings;
 using CoreBanking.Ledger.Application.Tests.Fakes;
 using CoreBanking.Ledger.Domain.Accounts;
 
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
 namespace CoreBanking.Ledger.Application.Tests.Postings;
@@ -40,7 +41,7 @@ public sealed class PostingTestContext
         return account;
     }
 
-    public PostingWorkflow Workflow() => new(Accounts, Entries, Calendar, UnitOfWork, Time);
+    public PostingWorkflow Workflow() => new(Accounts, Entries, Calendar, UnitOfWork, Time, NullLogger<PostingWorkflow>.Instance);
 
     public Task<PostingResult> DepositAsync(Account account, decimal amount, DateOnly? bookingDate = null) =>
         new DepositHandler(Accounts, Workflow(), Time).HandleAsync(

@@ -42,4 +42,27 @@ public sealed class PeriodEndpointTests(SqlServerFixture fixture)
             new AccountingPeriodView("2999-12", IsClosed: false),
             await response.Content.ReadFromJsonAsync<AccountingPeriodView>(ct));
     }
+
+    // The last representable month: answered like any other, not with a 500. Its end date is only computed
+    // once some period is closed, so the test closes one first.
+    [Fact]
+    public async Task Get_PeriodDecember9999_AfterAClose_Returns200Open()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        string period;
+
+        await using (var scope = fixture.CreateScope())
+        {
+            period = (await scope.NextPeriodToCloseAsync(ct)).ToString();
+        }
+
+        (await _client.PostAsync($"/periods/{period}/close", null, ct)).EnsureSuccessStatusCode();
+
+        var response = await _client.GetAsync("/periods/9999-12", ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(
+            new AccountingPeriodView("9999-12", IsClosed: false),
+            await response.Content.ReadFromJsonAsync<AccountingPeriodView>(ct));
+    }
 }

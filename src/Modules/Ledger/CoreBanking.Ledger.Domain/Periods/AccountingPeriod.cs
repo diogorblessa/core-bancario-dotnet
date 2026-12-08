@@ -16,7 +16,8 @@ public readonly record struct AccountingPeriod
 
     public DateOnly StartDate => new(Year, Month, 1);
 
-    public DateOnly EndDate => StartDate.AddMonths(1).AddDays(-1);
+    // Built from the month's length: going through the next month fails for December 9999.
+    public DateOnly EndDate => new(Year, Month, DateTime.DaysInMonth(Year, Month));
 
     public static AccountingPeriod Of(DateOnly date) => new(date.Year, date.Month);
 

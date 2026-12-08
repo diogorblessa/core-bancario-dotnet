@@ -87,6 +87,7 @@ tests/
 ├─ CoreBanking.Ledger.Application.Tests  testes dos handlers, com fakes
 └─ CoreBanking.Ledger.IntegrationTests   testes de integração (API e banco)
 docs/adr/                      decisões de arquitetura
+docs/auditoria/                auditorias técnicas
 ```
 
 Os módulos `Credit` e `Reconciliation`, os hosts `Reconciliation.Service` e `RegulatoryReporting.Worker` e a pasta `tools/` (geradores de dados fictícios) entram nas fases 2 e 3.
@@ -108,6 +109,11 @@ Arquivos de raiz que valem para toda a solution:
 - [0006 — Saldo armazenado só nas contas de cliente](docs/adr/0006-saldo-armazenado-so-em-contas-de-cliente.md)
 - [0007 — Idempotência por chave, gravada na mesma transação da operação](docs/adr/0007-idempotencia-por-chave-na-mesma-transacao.md)
 - [0008 — Concorrência otimista nas contas e bloqueio no calendário contábil](docs/adr/0008-concorrencia-otimista-nas-contas-e-bloqueio-no-calendario.md)
+- [0009 — Período inicial do calendário contábil](docs/adr/0009-periodo-inicial-do-calendario-contabil.md)
+
+## Auditoria técnica
+
+- [Auditoria da fase 1](docs/auditoria/2026-12-07-auditoria-fase-1.md): integridade financeira, concorrência, idempotência, segurança e dívida técnica. Cada achado tem evidência reproduzida ou citação de código. Os 7 bugs foram corrigidos, cada um com um teste que falhava antes da correção.
 
 ## Como o projeto é desenvolvido
 

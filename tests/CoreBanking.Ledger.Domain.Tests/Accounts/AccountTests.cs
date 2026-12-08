@@ -125,4 +125,17 @@ public class AccountTests
 
         Assert.Equal(-70m, balance);
     }
+
+    // Valid postings can still add up to a balance the ledger cannot store.
+    [Fact]
+    public void Apply_BalanceAboveMaxStored_Throws()
+    {
+        var account = NewCustomerAccount();
+        account.Apply(PostingSide.Credit, Money.Of(99_999_999_999_999_999.99m));
+
+        var ex = Assert.Throws<DomainException>(() => account.Apply(PostingSide.Credit, Money.Of(0.01m)));
+
+        Assert.Equal("money.out_of_range", ex.Code);
+        Assert.Equal(99_999_999_999_999_999.99m, account.CurrentBalance.Amount);
+    }
 }

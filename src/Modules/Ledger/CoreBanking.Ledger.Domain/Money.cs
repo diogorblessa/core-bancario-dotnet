@@ -2,6 +2,10 @@ namespace CoreBanking.Ledger.Domain;
 
 public readonly record struct Money : IComparable<Money>
 {
+    // Largest amount the ledger stores: postings and balances are decimal(19,2) columns. Money.Of does not
+    // check it, because a computed total (such as the settlement account's) may legitimately be larger.
+    public const decimal MaxStoredAmount = 99_999_999_999_999_999.99m;
+
     public static Money Zero { get; } = new(0m);
 
     public decimal Amount { get; }

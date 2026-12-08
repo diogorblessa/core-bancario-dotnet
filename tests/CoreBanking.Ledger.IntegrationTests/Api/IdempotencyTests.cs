@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 
+using CoreBanking.Api.Idempotency;
 using CoreBanking.Ledger.IntegrationTests.Infrastructure;
 
 namespace CoreBanking.Ledger.IntegrationTests.Api;
@@ -195,6 +196,23 @@ public sealed class IdempotencyTests(SqlServerFixture fixture)
         Assert.Single(responses, r => !r.Headers.Contains("Idempotent-Replayed"));
         var bodies = await Task.WhenAll(responses.Select(r => r.Content.ReadAsStringAsync(ct)));
         Assert.Single(bodies.Distinct());
+    }
+
+    // Keys are compared byte for byte, like the lock taken on them: "Key-A" and "key-a" are two operations.
+    [Fact]
+    public async Task KeysDifferingOnlyInCase_AreDifferentKeys()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var customer = await _client.CreateCustomerAsync(ct);
+        var key = $"Key-{Guid.NewGuid():N}".ToUpperInvariant();
+
+        var first = await PostAsync("/deposits", Deposit(customer.AccountId, 10m), key, ct);
+        var second = await PostAsync("/deposits", Deposit(customer.AccountId, 10m), key.ToLowerInvariant(), ct);
+
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        Assert.False(second.Headers.Contains(IdempotentResponse.ReplayedHeader));
+        Assert.Equal("20.00", await BalanceAsync(customer.AccountId, ct));
     }
 
     private static string NewKey() => Guid.NewGuid().ToString();

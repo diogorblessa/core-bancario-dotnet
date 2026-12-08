@@ -67,6 +67,11 @@ public sealed class Account
             throw new DomainException("account.insufficient_balance", "Insufficient balance.");
         }
 
+        if (newBalance > Money.MaxStoredAmount)
+        {
+            throw new DomainException("money.out_of_range", "Balance would be above the largest value the ledger stores.");
+        }
+
         CurrentBalance = Money.Of(newBalance);
     }
 

@@ -17,6 +17,10 @@ builder.Services.AddLedgerModule(builder.Configuration);
 builder.Services.AddSingleton<HandlerRunner>();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<LedgerExceptionHandler>();
+
+// A body or parameter the API cannot read throws BadHttpRequestException in every environment (by default only in
+// Development), so LedgerExceptionHandler answers it with the same ProblemDetails as any other error.
+builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
     // Enums as text ("Debit", like the outbox events) and amounts always with 2 decimal places.

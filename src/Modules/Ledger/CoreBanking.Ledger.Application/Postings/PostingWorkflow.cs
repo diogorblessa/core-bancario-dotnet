@@ -2,14 +2,17 @@ using CoreBanking.Ledger.Application.Abstractions;
 using CoreBanking.Ledger.Domain;
 using CoreBanking.Ledger.Domain.Entries;
 
+using Microsoft.Extensions.Logging;
+
 namespace CoreBanking.Ledger.Application.Postings;
 
-public sealed class PostingWorkflow(
+public sealed partial class PostingWorkflow(
     IAccountRepository accounts,
     IJournalEntryRepository entries,
     IAccountingCalendarRepository calendars,
     IUnitOfWork unitOfWork,
-    TimeProvider time)
+    TimeProvider time,
+    ILogger<PostingWorkflow> logger)
 {
     public async Task<PostingResult> PostAsync(JournalEntry entry, CancellationToken ct)
     {
@@ -33,7 +36,14 @@ public sealed class PostingWorkflow(
 
         entries.Add(entry);
         await unitOfWork.SaveChangesAsync(ct);
+        LogEntrySaved(logger, entry.Id, entry.BookingDate, entry.ExternalReference, entry.ReversalOf);
 
         return new PostingResult(entry.Id);
     }
+
+    // Saved, not yet committed: the caller's transaction may still roll it back (see HandlerRunner's logs).
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Journal entry {JournalEntryId} saved for {BookingDate} (reference {ExternalReference}, reversal of {ReversalOf})")]
+    private static partial void LogEntrySaved(
+        ILogger logger, Guid journalEntryId, DateOnly bookingDate, string? externalReference, Guid? reversalOf);
 }

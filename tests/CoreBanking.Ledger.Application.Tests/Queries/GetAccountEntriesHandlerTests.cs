@@ -58,4 +58,16 @@ public class GetAccountEntriesHandlerTests
         Assert.Equal([new DateOnly(2026, 11, 10), new DateOnly(2026, 11, 20)], lines.Select(l => l.BookingDate));
         Assert.Equal([100m, 50m], lines.Select(l => l.Amount));
     }
+
+    // (page - 1) * pageSize must fit in an int, or the database gets a negative offset.
+    [Fact]
+    public async Task GetEntries_PageBeyondIntRange_Throws()
+    {
+        var customer = _ctx.OpenCustomerAccount("4.1.1.000001");
+
+        var ex = await Assert.ThrowsAsync<DomainException>(
+            () => Handler().HandleAsync(new GetAccountEntriesQuery(customer.Id, Page: int.MaxValue, PageSize: 200), Ct));
+
+        Assert.Equal("query.invalid_page", ex.Code);
+    }
 }

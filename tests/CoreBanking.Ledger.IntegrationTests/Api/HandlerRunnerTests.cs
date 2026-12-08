@@ -9,6 +9,7 @@ using CoreBanking.Ledger.IntegrationTests.Infrastructure;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CoreBanking.Ledger.IntegrationTests.Api;
@@ -77,6 +78,7 @@ public sealed class HandlerRunnerTests(SqlServerFixture fixture)
         var request = http.Features.GetRequiredFeature<IdempotencyRequest>();
         var winner = IdempotencyRecord.Create(
             request.Key, request.RequestHash, StatusCodes.Status201Created, """{"winner":true}""", DateTimeOffset.UtcNow);
+        var rolledBackEntryId = Guid.Empty;
 
         var response = await _runner.RunAsync<DepositHandler, PostingResult>(
             http,
@@ -84,6 +86,7 @@ public sealed class HandlerRunnerTests(SqlServerFixture fixture)
             async (handler, token) =>
             {
                 var posted = await handler.HandleAsync(new DepositCommand(accountId, 100m, null, "EXT-RACE", null), token);
+                rolledBackEntryId = posted.JournalEntryId;
 
                 await using var other = fixture.CreateScope();
                 other.Idempotency.Add(winner);
@@ -97,6 +100,11 @@ public sealed class HandlerRunnerTests(SqlServerFixture fixture)
 
         await using var reader = fixture.CreateScope();
         Assert.True((await reader.Accounts.GetByIdAsync(accountId, ct))!.CurrentBalance.IsZero);
+
+        // The entry was saved before the failure: it and its outbox event must be rolled back together.
+        Assert.NotEqual(Guid.Empty, rolledBackEntryId);
+        Assert.Null(await reader.Entries.GetByIdAsync(rolledBackEntryId, ct));
+        Assert.False(await reader.Db.OutboxMessages.AnyAsync(m => m.Payload.Contains(rolledBackEntryId.ToString()), ct));
     }
 
     // IdempotencyFilter puts the key and the hash on the request before the endpoint runs.

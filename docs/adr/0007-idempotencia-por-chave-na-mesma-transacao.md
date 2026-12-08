@@ -25,6 +25,7 @@ Três situações precisam de resposta clara:
   2. procura a chave. Se existe com o mesmo hash, devolve o status e o corpo gravados, com `Idempotent-Replayed: true`. Com outro hash, `422 idempotency.key_reuse_mismatch`;
   3. executa a operação, grava o registro com a resposta e faz o commit.
 - Só respostas 2xx são gravadas. Um pedido que falhou com 422 pode ser corrigido e reenviado com a mesma chave.
+- A chave diferencia maiúsculas de minúsculas. A coluna `Key` usa a collation binária `Latin1_General_100_BIN2`, a mesma regra de comparação da trava `sp_getapplock`. Com a collation padrão do banco, que ignora a caixa, `Key-A` encontraria o registro gravado para `key-a` e seria respondida como reenvio sem executar ([auditoria da fase 1](../auditoria/2026-12-07-auditoria-fase-1.md), BUG-004).
 - A chave é a chave primária da tabela `IdempotencyRecords`. Se, apesar da trava, um registro com a mesma chave for gravado antes, a violação da chave primária desfaz a transação inteira, lançamento incluído, e a próxima tentativa devolve a resposta gravada.
 
 ## Alternativas consideradas

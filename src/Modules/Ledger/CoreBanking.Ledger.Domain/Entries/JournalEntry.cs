@@ -95,6 +95,11 @@ public sealed class JournalEntry
             throw new DomainException("posting.non_positive_amount", "Posting amounts must be positive.");
         }
 
+        if (lines.Any(l => l.Amount.Amount > Money.MaxStoredAmount))
+        {
+            throw new DomainException("money.out_of_range", "Amount is above the largest value the ledger stores.");
+        }
+
         var debits = lines.Where(l => l.Side == PostingSide.Debit).Sum(l => l.Amount.Amount);
         var credits = lines.Where(l => l.Side == PostingSide.Credit).Sum(l => l.Amount.Amount);
 
