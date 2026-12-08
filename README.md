@@ -44,7 +44,7 @@ flowchart LR
 | Fase | Entrega | Status |
 |---|---|---|
 | 0 | Estrutura do repositório, CI, compose, ADRs iniciais | ✅ Concluída |
-| 1 | Ledger: partidas dobradas, idempotência, concorrência, períodos contábeis, outbox | 🚧 Em andamento |
+| 1 | Ledger: partidas dobradas, idempotência, concorrência, períodos contábeis, outbox | ✅ Concluída |
 | 2 | Conciliação: RabbitMQ, outbox relay, retry, dead-letter, extração para serviço próprio | — |
 | 3 | Crédito e relatório regulatório: Worker Service, validação, XML, upload para S3 | — |
 | 4 | Opcional: frontend React + TypeScript e deploy curto na AWS | — |
@@ -69,6 +69,112 @@ dotnet test
 Os testes de domínio e da Application rodam em memória, sem Docker (a Application usa fakes escritos à mão no lugar do banco). Os testes de integração sobem containers reais (SQL Server, RabbitMQ, Floci) com Testcontainers, então o Docker precisa estar rodando.
 
 > **Windows 11:** se o `dotnet test` falhar com "Uma política de Controle de Aplicativo bloqueou este arquivo", é o **Controle inteligente de aplicativos** (Smart App Control) bloqueando os executáveis de teste, que não têm assinatura digital. Em máquina de desenvolvimento, desative-o em *Segurança do Windows → Controle de aplicativos e do navegador*. Dependendo da versão do Windows, religá-lo exige reinstalar o sistema.
+
+## Usando a API
+
+O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.http) traz um fluxo completo para a extensão REST Client do VS Code: cadastra dois clientes, deposita, transfere, consulta o saldo numa data, estorna, fecha um período e provoca os erros mais comuns. Execute as requisições de cima para baixo, com o `docker compose up` rodando.
+
+| Método e rota | O que faz | Sucesso |
+|---|---|---|
+| `POST /customers` | Cadastra o cliente (nome e CPF) e abre a conta de depósito dele | `201` com `customerId`, `accountId`, `accountCode` |
+| `POST /deposits` | Depósito numa conta de cliente | `201` com `journalEntryId` |
+| `POST /withdrawals` | Saque de uma conta de cliente | `201` com `journalEntryId` |
+| `POST /transfers` | Transferência entre duas contas de cliente | `201` com `journalEntryId` |
+| `POST /journal-entries/{id}/reversal` | Estorna um lançamento com um lançamento inverso | `201` com o `journalEntryId` do estorno |
+| `POST /accounts/{id}/close` | Encerra uma conta de cliente com saldo zero | `204` |
+| `POST /periods/{yyyy-MM}/close` | Fecha o período contábil | `200` com `period`, `isClosed` |
+| `GET /periods/{yyyy-MM}` | Situação de um período | `200` |
+| `GET /accounts/{id}/balance?asOf=yyyy-MM-dd` | Saldo hoje ou numa data passada | `200` com `balance` |
+| `GET /accounts/{id}/entries?page=1&pageSize=50` | Extrato paginado (até 200 por página) | `200` |
+
+- **Data contábil:** depósito, saque e transferência aceitam `bookingDate`. Sem ele, vale a data de hoje no fuso de São Paulo. A data pode ser retroativa desde que o período esteja aberto ([ADR 0005](docs/adr/0005-data-contabil-com-fechamento-mensal.md)). O calendário começa em `2026-01` ([ADR 0009](docs/adr/0009-periodo-inicial-do-calendario-contabil.md)).
+- **Idempotência:** toda escrita exige o header `Idempotency-Key` (até 100 caracteres). Reenviar a mesma requisição com a mesma chave devolve a resposta gravada, com o header `Idempotent-Replayed: true`, e não lança de novo. A mesma chave com outro corpo ou outra rota é recusada ([ADR 0007](docs/adr/0007-idempotencia-por-chave-na-mesma-transacao.md)).
+- **Concorrência:** duas operações na mesma conta ao mesmo tempo não sobrescrevem o saldo uma da outra. A perdedora é repetida automaticamente, até 3 tentativas, e só então a API responde `409` ([ADR 0008](docs/adr/0008-concorrencia-otimista-nas-contas-e-bloqueio-no-calendario.md)).
+
+Como uma escrita é processada:
+
+```mermaid
+sequenceDiagram
+    participant C as Cliente
+    participant F as IdempotencyFilter
+    participant R as HandlerRunner
+    participant H as Handler + domínio
+    participant DB as SQL Server (schema ledger)
+
+    C->>F: POST /deposits + Idempotency-Key
+    F->>F: valida a chave e calcula o hash da requisição
+    F->>R: segue (até 3 tentativas, escopo novo em cada uma)
+    R->>DB: BEGIN TRAN e trava a chave (sp_getapplock)
+    R->>DB: a chave já existe?
+    alt mesma chave e mesmo hash
+        DB-->>R: resposta gravada
+        R-->>C: replay (Idempotent-Replayed: true)
+    else chave nova
+        R->>H: executa a operação
+        H->>H: regras de negócio, lançamento com débitos = créditos
+        R->>DB: lançamento, partidas, saldo (rowversion), outbox e chave, no mesmo COMMIT
+        R-->>C: 201 + journalEntryId
+    end
+```
+
+### Erros e logs
+
+Os erros de requisição e de negócio saem como ProblemDetails ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)) com um `code` estável:
+
+```json
+{
+  "status": 422,
+  "detail": "Insufficient balance.",
+  "code": "account.insufficient_balance",
+  "traceId": "00-544de755e27203dbb2b43538de619b83-8c8a641659a327f7-00"
+}
+```
+
+Os logs da API saem em JSON no console (`docker compose logs api`). O `TraceId` de cada linha de log é o trecho do meio do `traceId` da resposta (`544de755…` no exemplo), então um erro devolvido ao cliente leva direto às linhas de log daquela requisição. As escritas também registram a `IdempotencyKey`.
+
+## Regras de negócio e códigos de erro
+
+- **Partidas dobradas:** todo lançamento tem ao menos duas partidas e a soma dos débitos é igual à dos créditos. Um depósito debita a conta de liquidação (`1.1.2`, ativo) e credita a conta do cliente (`4.1.1.NNNNNN`, passivo).
+- **Saldo:** só as contas de cliente guardam saldo, e ele nunca fica negativo. O saldo numa data é sempre recalculado a partir das partidas ([ADR 0006](docs/adr/0006-saldo-armazenado-so-em-contas-de-cliente.md)).
+- **Estorno:** não apaga nada. Gera um lançamento novo, com os lados invertidos. Cada lançamento pode ser estornado uma vez, e um estorno não pode ser estornado.
+- **Períodos:** fecham em ordem, a partir de `2026-01`, e só depois de terminados. Nenhum lançamento entra num período fechado.
+
+| HTTP | Código | Quando |
+|---|---|---|
+| 400 | `idempotency.key_required` | Escrita sem o header `Idempotency-Key` |
+| 400 | `idempotency.invalid_key` | Header com mais de um valor ou com mais de 100 caracteres |
+| 400 | `request.invalid` | JSON malformado, data inválida ou número fora do intervalo do tipo |
+| 404 | `account.not_found`, `journal_entry.not_found` | Conta ou lançamento inexistente |
+| 409 | `concurrency.conflict` | Conflito de concorrência que persistiu depois das 3 tentativas |
+| 422 | `idempotency.key_reuse_mismatch` | Chave já usada com outra requisição |
+| 422 | `customer.name_required`, `customer.name_too_long` | Nome vazio ou com mais de 200 caracteres |
+| 422 | `customer.document_required`, `customer.invalid_document` | CPF ausente ou com dígito verificador inválido |
+| 422 | `customer.document_already_registered` | CPF já cadastrado |
+| 422 | `money.negative`, `money.invalid_scale` | Valor negativo ou com mais de 2 casas decimais |
+| 422 | `money.out_of_range` | Valor ou saldo resultante acima do que o banco armazena |
+| 422 | `posting.non_positive_amount` | Valor zero |
+| 422 | `entry.description_required`, `entry.description_too_long` | Descrição vazia ou com mais de 200 caracteres |
+| 422 | `entry.external_reference_required`, `entry.external_reference_too_long` | Depósito ou saque sem referência externa, ou com mais de 100 caracteres |
+| 422 | `entry.booking_date_in_future` | Data contábil depois de hoje |
+| 422 | `entry.booking_date_before_calendar_start` | Data contábil antes de `2026-01-01` |
+| 422 | `entry.booking_date_in_closed_period` | Data contábil num período fechado |
+| 422 | `entry.already_reversed`, `entry.cannot_reverse_reversal` | Estorno repetido, ou estorno de um estorno |
+| 422 | `account.insufficient_balance` | Saque ou transferência maior que o saldo |
+| 422 | `account.closed` | Lançamento numa conta encerrada |
+| 422 | `account.not_customer_account` | Operação de cliente numa conta interna |
+| 422 | `account.balance_not_zero`, `account.already_closed`, `account.cannot_close_internal` | Encerramento com saldo, repetido ou de conta interna |
+| 422 | `transfer.same_account` | Origem igual ao destino |
+| 422 | `period.invalid_format` | Período fora do formato `yyyy-MM` |
+| 422 | `period.already_closed`, `period.out_of_order`, `period.not_ended` | Fechamento repetido, fora de ordem ou de um mês que não terminou |
+| 422 | `balance.as_of_in_future` | Saldo pedido para uma data futura |
+| 422 | `query.invalid_page`, `query.invalid_page_size` | Página menor que 1 ou além da última possível; tamanho fora de 1 a 200 |
+
+Os códigos `entry.unbalanced`, `entry.too_few_postings` e `posting.invalid_side` protegem invariantes do domínio. Os handlers sempre montam lançamentos válidos, então a API não chega a devolvê-los.
+
+### Limitações conhecidas
+
+- **Saldo histórico com lançamento retroativo:** a regra "a conta de cliente não fica negativa" é conferida contra o saldo atual, não em cada data desde a data contábil. Exemplo: um depósito de 100,00 hoje seguido de um saque de 100,00 com data de dez dias atrás é aceito. O saldo atual fica zero, mas o saldo consultado com `asOf` entre as duas datas aparece negativo. Conferir cada data exigiria recalcular o histórico com bloqueio a cada lançamento retroativo.
+- As dívidas técnicas que ficaram para as próximas fases estão listadas na [auditoria da fase 1](docs/auditoria/2026-12-07-auditoria-fase-1.md).
 
 ## Estrutura
 

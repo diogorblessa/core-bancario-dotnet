@@ -1,0 +1,143 @@
+# Fluxo de exemplo da API do ledger (fase 1).
+#
+# Feito para a extensão REST Client do VS Code. Suba o ambiente com `docker compose up`
+# e envie as requisições na ordem, de cima para baixo: as seguintes usam os ids
+# devolvidos pelas anteriores.
+#
+# Toda escrita leva um Idempotency-Key fixo. Reenviar uma escrita sem mudar nada
+# devolve a resposta gravada, com o header `Idempotent-Replayed: true`, e não lança
+# de novo. Por isso o arquivo inteiro pode ser executado mais de uma vez. Mudar o
+# corpo e manter a chave dá `422 idempotency.key_reuse_mismatch`: troque a chave.
+#
+# As datas contábeis partem do calendário que começa em 2026-01 (ADR 0009). Os
+# saldos e estados citados nos títulos valem para a primeira execução num banco
+# novo (`docker compose down -v` apaga o volume).
+
+@baseUrl = http://localhost:8080
+
+### Prontidão: a API responde e alcança o banco
+GET {{baseUrl}}/health/ready
+
+### Período 2026-01: o primeiro do calendário, ainda aberto
+GET {{baseUrl}}/periods/2026-01
+
+### Cadastra a Ana. A resposta traz o id da conta de depósito aberta para ela.
+# @name ana
+POST {{baseUrl}}/customers
+Content-Type: application/json
+Idempotency-Key: exemplo-cadastro-ana
+
+{
+  "name": "Ana Souza",
+  "document": "529.982.247-25"
+}
+
+### Cadastra o Bruno
+# @name bruno
+POST {{baseUrl}}/customers
+Content-Type: application/json
+Idempotency-Key: exemplo-cadastro-bruno
+
+{
+  "name": "Bruno Lima",
+  "document": "111.444.777-35"
+}
+
+### Depósito de 1.000,00 para a Ana, com data contábil retroativa (período aberto)
+POST {{baseUrl}}/deposits
+Content-Type: application/json
+Idempotency-Key: exemplo-deposito-ana
+
+{
+  "accountId": "{{ana.response.body.$.accountId}}",
+  "amount": 1000.00,
+  "bookingDate": "2026-11-10",
+  "externalReference": "DEP-0001",
+  "description": "Depósito em dinheiro"
+}
+
+### O mesmo depósito reenviado: replay da resposta anterior, sem lançar de novo
+POST {{baseUrl}}/deposits
+Content-Type: application/json
+Idempotency-Key: exemplo-deposito-ana
+
+{
+  "accountId": "{{ana.response.body.$.accountId}}",
+  "amount": 1000.00,
+  "bookingDate": "2026-11-10",
+  "externalReference": "DEP-0001",
+  "description": "Depósito em dinheiro"
+}
+
+### Transfere 250,00 da Ana para o Bruno. Sem bookingDate, a data contábil é hoje.
+# @name transferencia
+POST {{baseUrl}}/transfers
+Content-Type: application/json
+Idempotency-Key: exemplo-transferencia-ana-bruno
+
+{
+  "fromAccountId": "{{ana.response.body.$.accountId}}",
+  "toAccountId": "{{bruno.response.body.$.accountId}}",
+  "amount": 250.00,
+  "description": "Aluguel"
+}
+
+### Saldo da Ana hoje: 750,00
+GET {{baseUrl}}/accounts/{{ana.response.body.$.accountId}}/balance
+
+### Saldo da Ana em 2026-11-30: 1.000,00 (a transferência de hoje ainda não conta)
+GET {{baseUrl}}/accounts/{{ana.response.body.$.accountId}}/balance?asOf=2026-11-30
+
+### Extrato da Ana: depósito e transferência, cada um com o seu lançamento
+GET {{baseUrl}}/accounts/{{ana.response.body.$.accountId}}/entries?page=1&pageSize=20
+
+### Estorna a transferência: um lançamento novo, com débitos e créditos invertidos
+POST {{baseUrl}}/journal-entries/{{transferencia.response.body.$.journalEntryId}}/reversal
+Idempotency-Key: exemplo-estorno-transferencia
+
+### Saldo do Bruno depois do estorno: 0,00
+GET {{baseUrl}}/accounts/{{bruno.response.body.$.accountId}}/balance
+
+### Erro: estornar de novo, com outra chave → 422 entry.already_reversed
+POST {{baseUrl}}/journal-entries/{{transferencia.response.body.$.journalEntryId}}/reversal
+Idempotency-Key: exemplo-estorno-repetido
+
+### Erro: saque maior que o saldo → 422 account.insufficient_balance
+POST {{baseUrl}}/withdrawals
+Content-Type: application/json
+Idempotency-Key: exemplo-saque-bruno
+
+{
+  "accountId": "{{bruno.response.body.$.accountId}}",
+  "amount": 5000.00,
+  "externalReference": "SAQ-0001",
+  "description": "Saque no caixa"
+}
+
+### Erro: escrita sem Idempotency-Key → 400 idempotency.key_required
+POST {{baseUrl}}/withdrawals
+Content-Type: application/json
+
+{
+  "accountId": "{{bruno.response.body.$.accountId}}",
+  "amount": 10.00,
+  "externalReference": "SAQ-0002",
+  "description": "Saque no caixa"
+}
+
+### Fecha o período 2026-01, o próximo a fechar
+POST {{baseUrl}}/periods/2026-01/close
+Idempotency-Key: exemplo-fechamento-2026-01
+
+### Erro: lançar num período fechado → 422 entry.booking_date_in_closed_period
+POST {{baseUrl}}/deposits
+Content-Type: application/json
+Idempotency-Key: exemplo-deposito-periodo-fechado
+
+{
+  "accountId": "{{ana.response.body.$.accountId}}",
+  "amount": 100.00,
+  "bookingDate": "2026-01-15",
+  "externalReference": "DEP-0002",
+  "description": "Depósito retroativo"
+}
