@@ -15,11 +15,12 @@ namespace CoreBanking.Api.ErrorHandling;
 
 // Runs a write handler with idempotency and retry on concurrency conflicts. Each attempt gets a new DI scope,
 // so a new DbContext reads the current data again and no change from the failed attempt is saved twice.
-public sealed class HandlerRunner(IServiceScopeFactory scopes, IOptions<JsonOptions> json, TimeProvider time)
+public sealed partial class HandlerRunner(
+    IServiceScopeFactory scopes, IOptions<JsonOptions> json, TimeProvider time, ILogger<HandlerRunner> logger)
 {
     private const int MaxAttempts = 3;
 
-    public Task<IdempotentResponse> RunAsync<THandler, TResult>(
+    public async Task<IdempotentResponse> RunAsync<THandler, TResult>(
         HttpContext http,
         int successStatus,
         Func<THandler, CancellationToken, Task<TResult>> handle,
@@ -28,8 +29,24 @@ public sealed class HandlerRunner(IServiceScopeFactory scopes, IOptions<JsonOpti
     {
         var idempotency = http.Features.GetRequiredFeature<IdempotencyRequest>();
 
-        return ConcurrencyRetry.ExecuteAsync(
-            attemptCt => AttemptAsync(idempotency, successStatus, handle, attemptCt), MaxAttempts, ct);
+        // Every log written during the operation, the handler's included, carries the client's key.
+        using var keyScope = logger.BeginScope(new Dictionary<string, object> { ["IdempotencyKey"] = idempotency.Key });
+
+        return await ConcurrencyRetry.ExecuteAsync(
+            async attemptCt =>
+            {
+                try
+                {
+                    return await AttemptAsync(idempotency, successStatus, handle, attemptCt);
+                }
+                catch (ConcurrencyConflictException)
+                {
+                    LogConflict(logger);
+                    throw;
+                }
+            },
+            MaxAttempts,
+            ct);
     }
 
     // For handlers that return nothing, such as closing an account.
@@ -68,10 +85,15 @@ public sealed class HandlerRunner(IServiceScopeFactory scopes, IOptions<JsonOpti
 
         if (await store.FindAsync(idempotency.Key, ct) is { } saved)
         {
-            return saved.Evaluate(idempotency.RequestHash) == IdempotencyDecision.Replay
-                ? new IdempotentResponse(saved.StatusCode, saved.ResponseBody, Replayed: true)
-                : throw new DomainException(
+            if (saved.Evaluate(idempotency.RequestHash) != IdempotencyDecision.Replay)
+            {
+                throw new DomainException(
                     "idempotency.key_reuse_mismatch", "Idempotency key was already used with a different request.");
+            }
+
+            LogReplayed(logger, saved.StatusCode);
+
+            return new IdempotentResponse(saved.StatusCode, saved.ResponseBody, Replayed: true);
         }
 
         var result = await handle(services.GetRequiredService<THandler>(), ct);
@@ -84,7 +106,18 @@ public sealed class HandlerRunner(IServiceScopeFactory scopes, IOptions<JsonOpti
         store.Add(IdempotencyRecord.Create(idempotency.Key, idempotency.RequestHash, successStatus, body, time.GetUtcNow()));
         await services.GetRequiredService<IUnitOfWork>().SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        LogCommitted(logger, successStatus);
 
         return new IdempotentResponse(successStatus, body, Replayed: false);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Operation committed with status {StatusCode}")]
+    private static partial void LogCommitted(ILogger logger, int statusCode);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Replayed the response saved with status {StatusCode}")]
+    private static partial void LogReplayed(ILogger logger, int statusCode);
+
+    // Rolled back; retried while attempts remain, then answered with 409.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Concurrency conflict, attempt rolled back")]
+    private static partial void LogConflict(ILogger logger);
 }

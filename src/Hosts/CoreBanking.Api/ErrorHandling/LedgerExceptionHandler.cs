@@ -1,5 +1,6 @@
 using System.Text.Json;
 
+using CoreBanking.Api.Idempotency;
 using CoreBanking.Ledger.Application.Abstractions;
 using CoreBanking.Ledger.Domain;
 
@@ -9,7 +10,8 @@ namespace CoreBanking.Api.ErrorHandling;
 
 // Turns the ledger's exceptions into ProblemDetails (RFC 9457) with a stable "code" in the extensions.
 // Any other exception is left to the default handler, which answers 500.
-internal sealed class LedgerExceptionHandler(IProblemDetailsService problemDetails) : IExceptionHandler
+internal sealed partial class LedgerExceptionHandler(
+    IProblemDetailsService problemDetails, ILogger<LedgerExceptionHandler> logger) : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken ct)
     {
@@ -34,6 +36,10 @@ internal sealed class LedgerExceptionHandler(IProblemDetailsService problemDetai
             return false;
         }
 
+        // A conflict that survived every retry is worth a look; the other rejections are the client's mistake.
+        var level = error.Status == StatusCodes.Status409Conflict ? LogLevel.Warning : LogLevel.Information;
+        LogRejected(logger, level, error.Status, error.Code, httpContext.Features.Get<IdempotencyRequest>()?.Key);
+
         httpContext.Response.StatusCode = error.Status;
 
         return await problemDetails.TryWriteAsync(new ProblemDetailsContext
@@ -48,4 +54,9 @@ internal sealed class LedgerExceptionHandler(IProblemDetailsService problemDetai
             },
         });
     }
+
+    // The operation's logging scope is already closed here, so the idempotency key is logged with the message.
+    [LoggerMessage(Message = "Request rejected with {StatusCode} {ErrorCode} (idempotency key {IdempotencyKey})")]
+    private static partial void LogRejected(
+        ILogger logger, LogLevel level, int statusCode, string errorCode, string? idempotencyKey);
 }

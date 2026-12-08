@@ -7,6 +7,7 @@ using CoreBanking.Ledger.Domain.Periods;
 using CoreBanking.Ledger.Infrastructure.Persistence;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CoreBanking.Ledger.IntegrationTests.Infrastructure;
 
@@ -34,7 +35,8 @@ public sealed class LedgerScope(AsyncServiceScope scope) : IAsyncDisposable
 
     public Task<PostingResult> DepositAsync(Guid accountId, decimal amount, DateOnly bookingDate, CancellationToken ct)
     {
-        var workflow = new PostingWorkflow(Accounts, Entries, Calendars, UnitOfWork, TimeProvider.System);
+        var workflow = new PostingWorkflow(
+            Accounts, Entries, Calendars, UnitOfWork, TimeProvider.System, NullLogger<PostingWorkflow>.Instance);
 
         return new DepositHandler(Accounts, workflow, TimeProvider.System)
             .HandleAsync(new DepositCommand(accountId, amount, bookingDate, "EXT-TEST", null), ct);
