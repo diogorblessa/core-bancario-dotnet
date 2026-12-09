@@ -22,6 +22,26 @@ services:
       retries: 10
       start_period: 20s
 
+  rabbitmq:
+    image: rabbitmq:4-management
+    # Fixed hostname: the data folder is named after the node (rabbit@<hostname>).
+    hostname: rabbitmq
+    environment:
+      # The default "guest" user only connects from localhost, not from other containers.
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-corebanking}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-CoreBanking_Dev_2026}
+    ports:
+      - "5672:5672"   # AMQP
+      - "15672:15672" # management UI
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
   # Runs once: applies the ledger migrations and exits with code 0.
   ledger-migrator:
     build:
@@ -51,3 +71,4 @@ services:
 
 volumes:
   sqlserver-data:
+  rabbitmq-data:
