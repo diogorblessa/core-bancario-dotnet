@@ -34,9 +34,11 @@ public sealed class OutboxTests(SqlServerFixture fixture)
         var message = Assert.Single(await OutboxMessagesForAsync(reader, entryId, ct));
         var posted = JsonSerializer.Deserialize<JournalEntryPosted>(message.Payload, JsonSerializerOptions.Web);
 
-        Assert.Equal(nameof(JournalEntryPosted), message.Type);
+        Assert.Equal(JournalEntryPosted.EventType, message.Type);
         Assert.Equal(entry!.RecordedAt, message.OccurredAt);
         Assert.Null(message.ProcessedAt);
+        Assert.Equal(0, message.Attempts);
+        Assert.Null(message.LastError);
         Assert.NotNull(posted);
         Assert.Equal(entryId, posted.JournalEntryId);
         Assert.Equal(Today, posted.BookingDate);
@@ -45,6 +47,28 @@ public sealed class OutboxTests(SqlServerFixture fixture)
         Assert.Equal(2, posted.Lines.Count);
         Assert.Contains(posted.Lines, l => l.AccountId == accountId && l.AccountCode == account!.Code && l.Side == "Credit" && l.Amount == 100m);
         Assert.Contains(posted.Lines, l => l.AccountCode == ChartOfAccounts.SettlementAccount && l.Side == "Debit" && l.Amount == 100m);
+    }
+
+    // The relay publishes in Sequence order. The database assigns it, so it does not depend on the application clock.
+    [Fact]
+    public async Task SaveEntries_GetIncreasingSequence()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Guid firstId;
+        Guid secondId;
+
+        await using (var scope = fixture.CreateScope())
+        {
+            var accountId = (await scope.CreateCustomerAsync(ct)).AccountId;
+            firstId = (await scope.DepositAsync(accountId, 100m, Today, ct)).JournalEntryId;
+            secondId = (await scope.DepositAsync(accountId, 50m, Today, ct)).JournalEntryId;
+        }
+
+        await using var reader = fixture.CreateScope();
+        var first = Assert.Single(await OutboxMessagesForAsync(reader, firstId, ct));
+        var second = Assert.Single(await OutboxMessagesForAsync(reader, secondId, ct));
+
+        Assert.True(second.Sequence > first.Sequence);
     }
 
     [Fact]
@@ -107,6 +131,7 @@ public sealed class OutboxTests(SqlServerFixture fixture)
         Assert.NotNull(posted);
         Assert.Equal(reversalId, posted.JournalEntryId);
         Assert.Equal(entryId, posted.ReversalOf);
+        Assert.Equal("EXT-TEST", posted.ExternalReference);
         Assert.Equal(2, posted.Lines.Count);
         Assert.Contains(posted.Lines, l => l.AccountId == accountId && l.Side == "Debit" && l.Amount == 100m);
         Assert.Contains(posted.Lines, l => l.AccountCode == ChartOfAccounts.SettlementAccount && l.Side == "Credit" && l.Amount == 100m);

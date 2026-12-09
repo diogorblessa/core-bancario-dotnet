@@ -16,5 +16,13 @@ internal sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outb
 
         // JSON, nvarchar(max) by default.
         builder.Property(m => m.Payload);
+
+        builder.Property(m => m.Sequence).UseIdentityColumn();
+        builder.Property(m => m.LastError).HasMaxLength(OutboxMessage.MaxLastErrorLength);
+
+        // Only pending messages are indexed, so the publisher's scan stays small however large the table grows.
+        builder.HasIndex(m => m.Sequence)
+            .HasFilter("[ProcessedAt] IS NULL")
+            .HasDatabaseName("IX_OutboxMessages_Pending");
     }
 }
