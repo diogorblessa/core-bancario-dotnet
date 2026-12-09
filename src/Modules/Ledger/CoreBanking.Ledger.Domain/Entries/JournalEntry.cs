@@ -50,7 +50,7 @@ public sealed class JournalEntry
             .Select(p => new PostingLine(p.AccountId, Opposite(p.Side), p.Amount))
             .ToList();
 
-        return Build(bookingDate, recordedAt, $"Estorno de {Id}", externalReference: null, reversalOf: Id, lines);
+        return Build(bookingDate, recordedAt, $"Estorno de {Id}", ExternalReference, reversalOf: Id, lines);
     }
 
     private static JournalEntry Build(

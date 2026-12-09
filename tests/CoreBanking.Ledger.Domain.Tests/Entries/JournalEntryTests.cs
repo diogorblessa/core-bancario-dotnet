@@ -195,6 +195,17 @@ public class JournalEntryTests
         Assert.Equal(Money.Of(100m), customer.Amount);
     }
 
+    // The reconciliation matches a reversal to the statement by reference, so the reversal keeps the original's.
+    [Fact]
+    public void CreateReversal_KeepsExternalReference()
+    {
+        var original = CreateDeposit(100m);
+
+        var reversal = original.CreateReversal(BookingDate, RecordedAt);
+
+        Assert.Equal("EXT-0001", reversal.ExternalReference);
+    }
+
     [Fact]
     public void CreateReversal_OfReversal_Throws()
     {
