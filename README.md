@@ -68,6 +68,14 @@ dotnet test
 
 Os testes de domínio e da Application rodam em memória, sem Docker (a Application usa fakes escritos à mão no lugar do banco). Os testes de integração sobem containers reais (SQL Server, RabbitMQ, Floci) com Testcontainers, então o Docker precisa estar rodando.
 
+Cobertura de código:
+
+```bash
+dotnet test --coverage --coverage-output-format cobertura
+```
+
+Cada projeto de teste grava um arquivo `.cobertura.xml` em `TestResults/`. Os testes usam o Microsoft.Testing.Platform (ver `global.json`), então a opção `--collect:"XPlat Code Coverage"` do VSTest não funciona aqui.
+
 > **Windows 11:** se o `dotnet test` falhar com "Uma política de Controle de Aplicativo bloqueou este arquivo", é o **Controle inteligente de aplicativos** (Smart App Control) bloqueando os executáveis de teste, que não têm assinatura digital. Em máquina de desenvolvimento, desative-o em *Segurança do Windows → Controle de aplicativos e do navegador*. Dependendo da versão do Windows, religá-lo exige reinstalar o sistema.
 
 ## Usando a API
