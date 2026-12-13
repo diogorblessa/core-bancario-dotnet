@@ -9,6 +9,7 @@ using CoreBanking.Ledger.Application.Postings;
 using CoreBanking.Ledger.Application.Queries;
 using CoreBanking.Ledger.Application.Transfers;
 using CoreBanking.Ledger.Application.Withdrawals;
+using CoreBanking.Ledger.Infrastructure.Outbox;
 using CoreBanking.Ledger.Infrastructure.Persistence;
 using CoreBanking.Ledger.Infrastructure.Persistence.Repositories;
 
@@ -47,6 +48,9 @@ public static class DependencyInjection
         services.AddScoped<GetAccountingPeriodHandler>();
         services.AddScoped<GetBalanceHandler>();
         services.AddScoped<GetAccountEntriesHandler>();
+
+        // Publishes the outbox every second. It opens a scope per cycle, because the DbContext is scoped.
+        services.AddHostedService<OutboxRelay>();
 
         return services;
     }

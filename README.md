@@ -227,6 +227,7 @@ Arquivos de raiz que valem para toda a solution:
 - [0007 — Idempotência por chave, gravada na mesma transação da operação](docs/adr/0007-idempotencia-por-chave-na-mesma-transacao.md)
 - [0008 — Concorrência otimista nas contas e bloqueio no calendário contábil](docs/adr/0008-concorrencia-otimista-nas-contas-e-bloqueio-no-calendario.md)
 - [0009 — Período inicial do calendário contábil](docs/adr/0009-periodo-inicial-do-calendario-contabil.md)
+- [0010 — Mensageria com RabbitMQ.Client e entrega pelo menos uma vez](docs/adr/0010-mensageria-com-rabbitmq-client.md)
 
 ## Auditoria técnica
 

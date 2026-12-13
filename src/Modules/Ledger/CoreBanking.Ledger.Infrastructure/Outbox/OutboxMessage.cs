@@ -38,4 +38,14 @@ public sealed class OutboxMessage
         Payload = JsonSerializer.Serialize(posted, JsonSerializerOptions.Web),
         OccurredAt = posted.RecordedAt,
     };
+
+    // Called only after the broker confirms the message.
+    public void MarkProcessed(DateTimeOffset at) => ProcessedAt = at;
+
+    // The message stays pending and is retried on the next cycle; only the last error is kept.
+    public void RecordFailure(string error)
+    {
+        Attempts++;
+        LastError = error.Length > MaxLastErrorLength ? error[..MaxLastErrorLength] : error;
+    }
 }

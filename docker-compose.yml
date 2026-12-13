@@ -61,6 +61,9 @@ services:
       target: runtime
     environment:
       ConnectionStrings__Ledger: *ledger-connection
+      # No depends_on for rabbitmq: the API starts without the broker and the outbox relay retries every second.
+      # The password goes into a URI: characters such as @ or : would need percent-encoding.
+      ConnectionStrings__RabbitMq: "amqp://${RABBITMQ_USER:-corebanking}:${RABBITMQ_PASSWORD:-CoreBanking_Dev_2026}@rabbitmq:5672/"
     ports:
       - "8080:8080"
     depends_on:

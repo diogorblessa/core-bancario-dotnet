@@ -48,6 +48,10 @@ public sealed class SqlServerFixture : IAsyncLifetime
     public LedgerScope CreateScope() =>
         new((_services ?? throw new InvalidOperationException("Fixture not initialized.")).CreateAsyncScope());
 
+    // For services that open their own scopes, such as the outbox relay.
+    public IServiceScopeFactory Scopes =>
+        (_services ?? throw new InvalidOperationException("Fixture not initialized.")).GetRequiredService<IServiceScopeFactory>();
+
     // Every POST from this client gets a new Idempotency-Key unless the test sets one.
     public HttpClient CreateApiClient() => Api.CreateDefaultClient(new IdempotencyKeyHandler());
 
