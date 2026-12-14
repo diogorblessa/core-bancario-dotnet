@@ -59,6 +59,7 @@ docker compose up
 
 - A API sobe em `http://localhost:8080`. Health check em `http://localhost:8080/health`.
 - O SQL Server fica em `localhost:1433` (usuário `sa`). A senha padrão de desenvolvimento está em [`.env.example`](.env.example). Para trocar, copie o arquivo para `.env`.
+- O RabbitMQ fica em `localhost:5672`, e o painel de gestão em `http://localhost:15672`. Usuário e senha padrão também estão no [`.env.example`](.env.example).
 
 Testes:
 
@@ -66,7 +67,7 @@ Testes:
 dotnet test
 ```
 
-Os testes de domínio e da Application rodam em memória, sem Docker (a Application usa fakes escritos à mão no lugar do banco). Os testes de integração sobem containers reais (SQL Server, RabbitMQ, Floci) com Testcontainers, então o Docker precisa estar rodando.
+Os testes de domínio e da Application rodam em memória, sem Docker (a Application usa fakes escritos à mão no lugar do banco). Os testes de integração sobem containers reais (SQL Server e RabbitMQ) com Testcontainers, então o Docker precisa estar rodando.
 
 Cobertura de código:
 
