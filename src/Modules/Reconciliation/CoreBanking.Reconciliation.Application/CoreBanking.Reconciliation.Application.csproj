@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\CoreBanking.Reconciliation.Domain\CoreBanking.Reconciliation.Domain.csproj" />
+    <ProjectReference Include="..\CoreBanking.Reconciliation.Contracts\CoreBanking.Reconciliation.Contracts.csproj" />
+    <ProjectReference Include="..\..\Ledger\CoreBanking.Ledger.Contracts\CoreBanking.Ledger.Contracts.csproj" />
+  </ItemGroup>
+</Project>

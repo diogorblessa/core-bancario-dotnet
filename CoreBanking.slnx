@@ -10,7 +10,14 @@
     <Project Path="src/Modules/Ledger/CoreBanking.Ledger.Domain/CoreBanking.Ledger.Domain.csproj" />
     <Project Path="src/Modules/Ledger/CoreBanking.Ledger.Infrastructure/CoreBanking.Ledger.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Reconciliation/">
+    <Project Path="src/Modules/Reconciliation/CoreBanking.Reconciliation.Application/CoreBanking.Reconciliation.Application.csproj" />
+    <Project Path="src/Modules/Reconciliation/CoreBanking.Reconciliation.Contracts/CoreBanking.Reconciliation.Contracts.csproj" />
+    <Project Path="src/Modules/Reconciliation/CoreBanking.Reconciliation.Domain/CoreBanking.Reconciliation.Domain.csproj" />
+    <Project Path="src/Modules/Reconciliation/CoreBanking.Reconciliation.Infrastructure/CoreBanking.Reconciliation.Infrastructure.csproj" />
+  </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/CoreBanking.ArchitectureTests/CoreBanking.ArchitectureTests.csproj" />
     <Project Path="tests/CoreBanking.Ledger.Application.Tests/CoreBanking.Ledger.Application.Tests.csproj" />
     <Project Path="tests/CoreBanking.Ledger.Domain.Tests/CoreBanking.Ledger.Domain.Tests.csproj" />
     <Project Path="tests/CoreBanking.Ledger.IntegrationTests/CoreBanking.Ledger.IntegrationTests.csproj" />

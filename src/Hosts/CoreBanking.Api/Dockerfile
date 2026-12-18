@@ -8,6 +8,10 @@ COPY src/Modules/Ledger/CoreBanking.Ledger.Domain/*.csproj src/Modules/Ledger/Co
 COPY src/Modules/Ledger/CoreBanking.Ledger.Application/*.csproj src/Modules/Ledger/CoreBanking.Ledger.Application/
 COPY src/Modules/Ledger/CoreBanking.Ledger.Infrastructure/*.csproj src/Modules/Ledger/CoreBanking.Ledger.Infrastructure/
 COPY src/Modules/Ledger/CoreBanking.Ledger.Contracts/*.csproj src/Modules/Ledger/CoreBanking.Ledger.Contracts/
+COPY src/Modules/Reconciliation/CoreBanking.Reconciliation.Domain/*.csproj src/Modules/Reconciliation/CoreBanking.Reconciliation.Domain/
+COPY src/Modules/Reconciliation/CoreBanking.Reconciliation.Application/*.csproj src/Modules/Reconciliation/CoreBanking.Reconciliation.Application/
+COPY src/Modules/Reconciliation/CoreBanking.Reconciliation.Infrastructure/*.csproj src/Modules/Reconciliation/CoreBanking.Reconciliation.Infrastructure/
+COPY src/Modules/Reconciliation/CoreBanking.Reconciliation.Contracts/*.csproj src/Modules/Reconciliation/CoreBanking.Reconciliation.Contracts/
 COPY src/Hosts/CoreBanking.Api/*.csproj src/Hosts/CoreBanking.Api/
 RUN dotnet restore src/Hosts/CoreBanking.Api/CoreBanking.Api.csproj
 

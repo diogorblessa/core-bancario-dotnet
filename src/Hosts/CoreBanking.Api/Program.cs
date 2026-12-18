@@ -5,6 +5,7 @@ using CoreBanking.Api.ErrorHandling;
 using CoreBanking.Api.Json;
 using CoreBanking.Ledger.Infrastructure;
 using CoreBanking.Ledger.Infrastructure.Persistence;
+using CoreBanking.Reconciliation.Infrastructure;
 
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
@@ -14,6 +15,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddHealthChecks().AddDbContextCheck<LedgerDbContext>(tags: ["ready"]);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddLedgerModule(builder.Configuration);
+builder.Services.AddReconciliationModule(builder.Configuration);
 builder.Services.AddSingleton<HandlerRunner>();
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
 {
