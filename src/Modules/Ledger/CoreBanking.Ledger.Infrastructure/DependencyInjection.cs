@@ -49,6 +49,7 @@ public static class DependencyInjection
         services.AddScoped<GetAccountingPeriodHandler>();
         services.AddScoped<GetBalanceHandler>();
         services.AddScoped<GetAccountEntriesHandler>();
+        services.AddScoped<GetAccountDayEntriesHandler>();
 
         // Publishes the outbox every second. It opens a scope per cycle, because the DbContext is scoped.
         services.AddHostedService<OutboxRelay>();

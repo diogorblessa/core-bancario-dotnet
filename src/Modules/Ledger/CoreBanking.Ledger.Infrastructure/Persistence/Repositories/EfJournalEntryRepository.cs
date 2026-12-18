@@ -36,4 +36,27 @@ internal sealed class EfJournalEntryRepository(LedgerDbContext db) : IJournalEnt
             .Select(r => new AccountStatementLine(r.Id, r.BookingDate, r.Description, r.Side, r.Amount.Amount))
             .ToList();
     }
+
+    // In recording order. The posting id only breaks ties, so pages never overlap.
+    public async Task<IReadOnlyList<AccountDayEntry>> GetDayEntriesAsync(
+        Guid accountId,
+        DateOnly date,
+        int page,
+        int pageSize,
+        CancellationToken ct)
+    {
+        var rows = await (
+            from e in db.JournalEntries
+            from p in e.Postings
+            where p.AccountId == accountId && e.BookingDate == date
+            orderby e.RecordedAt, p.Id
+            select new { e.Id, e.ExternalReference, e.BookingDate, p.Side, p.Amount })
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(ct);
+
+        return rows
+            .Select(r => new AccountDayEntry(r.Id, r.ExternalReference, r.BookingDate, r.Side, r.Amount.Amount))
+            .ToList();
+    }
 }

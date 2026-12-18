@@ -43,7 +43,7 @@ public class GetAccountEntriesHandlerTests
         var ex = await Assert.ThrowsAsync<NotFoundException>(
             () => Handler().HandleAsync(new GetAccountEntriesQuery(unknownId), Ct));
 
-        Assert.Equal(unknownId, ex.Id);
+        Assert.Equal(unknownId.ToString(), ex.Key);
     }
 
     [Fact]

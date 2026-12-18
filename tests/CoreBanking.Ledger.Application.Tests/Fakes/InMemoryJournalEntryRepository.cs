@@ -34,4 +34,24 @@ public sealed class InMemoryJournalEntryRepository : IJournalEntryRepository
 
         return Task.FromResult<IReadOnlyList<AccountStatementLine>>(lines);
     }
+
+    public Task<IReadOnlyList<AccountDayEntry>> GetDayEntriesAsync(
+        Guid accountId,
+        DateOnly date,
+        int page,
+        int pageSize,
+        CancellationToken ct)
+    {
+        var lines = Entries
+            .Where(e => e.BookingDate == date)
+            .OrderBy(e => e.RecordedAt)
+            .SelectMany(e => e.Postings
+                .Where(p => p.AccountId == accountId)
+                .Select(p => new AccountDayEntry(e.Id, e.ExternalReference, e.BookingDate, p.Side, p.Amount.Amount)))
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToList();
+
+        return Task.FromResult<IReadOnlyList<AccountDayEntry>>(lines);
+    }
 }

@@ -34,6 +34,7 @@ public static class LedgerEndpoints
         app.MapGet("/periods/{period}", GetPeriodAsync);
         app.MapGet("/accounts/{id:guid}/balance", GetBalanceAsync);
         app.MapGet("/accounts/{id:guid}/entries", GetEntriesAsync);
+        app.MapGet("/accounts/by-code/{code}/entries", GetDayEntriesAsync);
 
         return app;
     }
@@ -116,4 +117,9 @@ public static class LedgerEndpoints
     private static async Task<Ok<IReadOnlyList<AccountStatementLine>>> GetEntriesAsync(
         Guid id, GetAccountEntriesHandler handler, CancellationToken ct, int page = 1, int pageSize = 50) =>
         TypedResults.Ok(await handler.HandleAsync(new GetAccountEntriesQuery(id, page, pageSize), ct));
+
+    // date is required: without it, binding fails with 400 request.invalid.
+    private static async Task<Ok<IReadOnlyList<AccountDayEntry>>> GetDayEntriesAsync(
+        string code, DateOnly date, GetAccountDayEntriesHandler handler, CancellationToken ct, int page = 1, int pageSize = 50) =>
+        TypedResults.Ok(await handler.HandleAsync(new GetAccountDayEntriesQuery(code, date, page, pageSize), ct));
 }

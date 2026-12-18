@@ -15,6 +15,9 @@ public sealed class InMemoryAccountRepository(InMemoryJournalEntryRepository ent
     public Task<Account> GetByCodeAsync(string code, CancellationToken ct) =>
         Task.FromResult(Accounts.Single(a => a.Code == code));
 
+    public Task<Account?> FindByCodeAsync(string code, CancellationToken ct) =>
+        Task.FromResult(Accounts.SingleOrDefault(a => a.Code == code));
+
     public Task<IReadOnlyList<Account>> GetByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<Account>>(Accounts.Where(a => ids.Contains(a.Id)).ToList());
 

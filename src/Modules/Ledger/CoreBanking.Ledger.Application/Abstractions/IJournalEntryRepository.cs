@@ -15,4 +15,11 @@ public interface IJournalEntryRepository
         int page,
         int pageSize,
         CancellationToken ct);
+
+    Task<IReadOnlyList<AccountDayEntry>> GetDayEntriesAsync(
+        Guid accountId,
+        DateOnly date,
+        int page,
+        int pageSize,
+        CancellationToken ct);
 }

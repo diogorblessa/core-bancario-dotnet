@@ -184,6 +184,10 @@ namespace CoreBanking.Ledger.Infrastructure.Persistence.Migrations
 
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
 
+                    b.HasIndex("BookingDate");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("BookingDate"), new[] { "Id", "RecordedAt", "ExternalReference" });
+
                     b.HasIndex("ReversalOf")
                         .IsUnique()
                         .HasDatabaseName("UX_JournalEntries_ReversalOf")
@@ -218,6 +222,8 @@ namespace CoreBanking.Ledger.Infrastructure.Persistence.Migrations
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
 
                     b.HasIndex("AccountId");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("AccountId"), new[] { "Id", "Side", "Amount", "JournalEntryId" });
 
                     b.HasIndex("JournalEntryId");
 
