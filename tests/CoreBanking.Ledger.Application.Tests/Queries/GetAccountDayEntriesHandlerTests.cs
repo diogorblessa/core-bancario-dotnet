@@ -24,6 +24,19 @@ public class GetAccountDayEntriesHandlerTests
         Assert.Equal("9.9.9", ex.Key);
     }
 
+    // Customer codes are sequential and easy to guess, unlike the account id, so only internal accounts are served.
+    [Fact]
+    public async Task CustomerAccountCode_ThrowsNotFound()
+    {
+        var customer = _ctx.OpenCustomerAccount("4.1.1.000001");
+        await _ctx.DepositAsync(customer, 100m, PostingTestContext.Today);
+
+        var ex = await Assert.ThrowsAsync<NotFoundException>(
+            () => Handler().HandleAsync(new GetAccountDayEntriesQuery(customer.Code, PostingTestContext.Today), Ct));
+
+        Assert.Equal(customer.Code, ex.Key);
+    }
+
     [Fact]
     public async Task InvalidPageSize_Throws()
     {
