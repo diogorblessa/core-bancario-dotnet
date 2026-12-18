@@ -8,6 +8,8 @@ public interface IAccountRepository
 
     Task<Account> GetByCodeAsync(string code, CancellationToken ct);
 
+    Task<Account?> FindByCodeAsync(string code, CancellationToken ct);
+
     Task<IReadOnlyList<Account>> GetByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
 
     void Add(Account account);

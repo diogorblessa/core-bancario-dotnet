@@ -57,7 +57,7 @@ public class DepositHandlerTests
 
         var ex = await Assert.ThrowsAsync<NotFoundException>(() => Handler().HandleAsync(Deposit(unknownId), Ct));
 
-        Assert.Equal(unknownId, ex.Id);
+        Assert.Equal(unknownId.ToString(), ex.Key);
     }
 
     [Fact]

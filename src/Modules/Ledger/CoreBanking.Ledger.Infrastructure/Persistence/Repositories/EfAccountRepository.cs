@@ -15,6 +15,9 @@ internal sealed class EfAccountRepository(LedgerDbContext db) : IAccountReposito
     public Task<Account> GetByCodeAsync(string code, CancellationToken ct) =>
         db.Accounts.SingleAsync(a => a.Code == code, ct);
 
+    public Task<Account?> FindByCodeAsync(string code, CancellationToken ct) =>
+        db.Accounts.SingleOrDefaultAsync(a => a.Code == code, ct);
+
     public async Task<IReadOnlyList<Account>> GetByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
         await db.Accounts.Where(a => ids.Contains(a.Id)).ToListAsync(ct);
 

@@ -1,6 +1,9 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 
+using CoreBanking.Ledger.Application.Postings;
+using CoreBanking.Ledger.Domain;
 using CoreBanking.Ledger.IntegrationTests.Infrastructure;
 
 namespace CoreBanking.Ledger.IntegrationTests.Api;
@@ -71,5 +74,83 @@ public sealed class AccountEndpointTests(SqlServerFixture fixture)
             $"/accounts/{customer.AccountId}/entries?page={int.MaxValue}&pageSize=200", ct);
 
         await response.AssertProblemAsync(422, "query.invalid_page", ct);
+    }
+
+    // The settlement account is shared by every test in the database, so the test reads all pages of the day
+    // and looks only for its own entries.
+    [Fact]
+    public async Task GetEntriesByCodeAndDate_ReturnsSettlementLinesOfThatDate()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var today = LedgerClock.Today(TimeProvider.System);
+        var reference = $"EXT-DAY-{Guid.NewGuid():N}";
+        var customer = await _client.CreateCustomerAsync(ct);
+        var deposit = await PostAsync("/deposits", customer.AccountId, 100m, today, reference, ct);
+        var withdrawal = await PostAsync("/withdrawals", customer.AccountId, 30m, today, reference, ct);
+
+        var todayLines = await GetDayEntriesAsync(today, ct);
+        var yesterdayLines = await GetDayEntriesAsync(today.AddDays(-1), ct);
+
+        var depositLine = Assert.Single(todayLines, l => l.GetProperty("journalEntryId").GetGuid() == deposit);
+        Assert.Equal(reference, depositLine.GetProperty("externalReference").GetString());
+        Assert.Equal(today.ToString("yyyy-MM-dd"), depositLine.GetProperty("bookingDate").GetString());
+        Assert.Equal("Debit", depositLine.GetProperty("side").GetString());
+        Assert.Equal("100.00", depositLine.GetProperty("amount").GetRawText());
+
+        var withdrawalLine = Assert.Single(todayLines, l => l.GetProperty("journalEntryId").GetGuid() == withdrawal);
+        Assert.Equal(reference, withdrawalLine.GetProperty("externalReference").GetString());
+        Assert.Equal("Credit", withdrawalLine.GetProperty("side").GetString());
+        Assert.Equal("30.00", withdrawalLine.GetProperty("amount").GetRawText());
+
+        Assert.DoesNotContain(yesterdayLines, l => l.GetProperty("journalEntryId").GetGuid() == deposit);
+    }
+
+    [Fact]
+    public async Task GetEntriesByCode_UnknownCode_Returns404()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        var response = await _client.GetAsync("/accounts/by-code/9.9.9/entries?date=2026-11-24", ct);
+
+        await response.AssertProblemAsync(404, "account.not_found", ct);
+    }
+
+    [Fact]
+    public async Task GetEntriesByCode_WithoutDate_Returns400()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        var response = await _client.GetAsync("/accounts/by-code/1.1.2/entries", ct);
+
+        await response.AssertProblemAsync(400, "request.invalid", ct);
+    }
+
+    private async Task<Guid> PostAsync(
+        string route, Guid accountId, decimal amount, DateOnly bookingDate, string externalReference, CancellationToken ct)
+    {
+        var response = await _client.PostAsJsonAsync(route, new { accountId, amount, bookingDate, externalReference }, ct);
+        response.EnsureSuccessStatusCode();
+
+        return (await response.Content.ReadFromJsonAsync<PostingResult>(ct))!.JournalEntryId;
+    }
+
+    private async Task<List<JsonElement>> GetDayEntriesAsync(DateOnly date, CancellationToken ct)
+    {
+        var lines = new List<JsonElement>();
+        for (var page = 1; ; page++)
+        {
+            var response = await _client.GetAsync(
+                $"/accounts/by-code/1.1.2/entries?date={date:yyyy-MM-dd}&page={page}&pageSize=200", ct);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            var pageLines = json.RootElement.EnumerateArray().Select(l => l.Clone()).ToList();
+            lines.AddRange(pageLines);
+
+            if (pageLines.Count < 200)
+            {
+                return lines;
+            }
+        }
     }
 }
