@@ -1,4 +1,9 @@
+using CoreBanking.Reconciliation.Application.Abstractions;
+using CoreBanking.Reconciliation.Application.LedgerItems;
+using CoreBanking.Reconciliation.Infrastructure.Inbox;
+using CoreBanking.Reconciliation.Infrastructure.Messaging;
 using CoreBanking.Reconciliation.Infrastructure.Persistence;
+using CoreBanking.Reconciliation.Infrastructure.Persistence.Repositories;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -15,6 +20,17 @@ public static class DependencyInjection
         services.AddDbContext<ReconciliationDbContext>(options => options.UseReconciliationSqlServer(
             configuration.GetConnectionString("Reconciliation")
                 ?? throw new InvalidOperationException("Connection string 'ConnectionStrings:Reconciliation' is missing.")));
+
+        // Scoped: the consumer opens one scope per message, so each message gets its own DbContext.
+        services.AddScoped<ILedgerItemRepository, EfLedgerItemRepository>();
+        services.AddScoped<RegisterLedgerItemHandler>();
+        services.AddScoped<IJournalEntryPostedProcessor, InboxJournalEntryPostedProcessor>();
+
+        // Reads the ledger's events from RabbitMQ. Needs a TimeProvider from the host, like the ledger.
+        services.AddHostedService<JournalEntryPostedConsumer>();
+
+        // Deletes inbox rows past the retention, once at startup and then every hour.
+        services.AddHostedService<ProcessedMessagesCleanup>();
 
         return services;
     }
