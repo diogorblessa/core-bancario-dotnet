@@ -58,3 +58,13 @@ Três situações precisam de resposta clara:
 - Uma falha na limpeza vai para o log e não derruba a API. A próxima rodada tenta de novo.
 - Com mais de uma instância da API, cada uma roda a sua limpeza. Dois `DELETE` sobre as mesmas linhas não causam erro: o segundo apaga zero linhas.
 - O registro não guarda dado contábil. O lançamento e o evento do outbox continuam no banco depois que a chave é apagada.
+
+## Exceção: upload do extrato
+
+*Acrescentado em 2026-12-18, na fase 2.*
+
+**O `POST /statements` da conciliação não exige `Idempotency-Key`.**
+
+- A chave protege operações que somam: um depósito reenviado sem chave lança o dinheiro duas vezes. O extrato é gravado por data, e um novo envio da mesma data substitui o anterior. Reenviar o mesmo arquivo deixa o banco no mesmo estado, então o reenvio já é inofensivo.
+- A troca (apagar as linhas antigas e gravar as novas) acontece numa transação só. Um envio que falha no meio mantém o extrato anterior.
+- Uma chave aqui exigiria guardar o hash de um arquivo de até 5 MB e recusar o envio corrigido de um extrato com a mesma chave, sem proteger nada a mais.
