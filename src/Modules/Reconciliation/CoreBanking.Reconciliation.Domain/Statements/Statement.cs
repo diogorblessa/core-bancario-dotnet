@@ -2,18 +2,18 @@ namespace CoreBanking.Reconciliation.Domain.Statements;
 
 public sealed class Statement
 {
-    private Statement(DateOnly date, DateTimeOffset uploadedAt, IReadOnlyList<StatementLine> lines)
+    private readonly List<StatementLine> _lines = [];
+
+    // Used by EF Core to materialize statements from the database.
+    private Statement()
     {
-        Date = date;
-        UploadedAt = uploadedAt;
-        Lines = lines;
     }
 
-    public DateOnly Date { get; }
+    public DateOnly Date { get; private set; }
 
-    public DateTimeOffset UploadedAt { get; }
+    public DateTimeOffset UploadedAt { get; private set; }
 
-    public IReadOnlyList<StatementLine> Lines { get; }
+    public IReadOnlyList<StatementLine> Lines => _lines;
 
     public static Statement Create(DateOnly date, DateTimeOffset uploadedAt, IReadOnlyList<StatementLine> lines)
     {
@@ -24,6 +24,8 @@ public sealed class Statement
                 "Every statement line must have the statement date.");
         }
 
-        return new Statement(date, uploadedAt, lines);
+        var statement = new Statement { Date = date, UploadedAt = uploadedAt };
+        statement._lines.AddRange(lines);
+        return statement;
     }
 }

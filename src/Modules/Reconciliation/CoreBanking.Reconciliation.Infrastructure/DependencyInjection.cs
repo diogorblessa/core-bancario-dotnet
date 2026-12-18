@@ -1,5 +1,6 @@
 using CoreBanking.Reconciliation.Application.Abstractions;
 using CoreBanking.Reconciliation.Application.LedgerItems;
+using CoreBanking.Reconciliation.Application.Statements;
 using CoreBanking.Reconciliation.Infrastructure.Inbox;
 using CoreBanking.Reconciliation.Infrastructure.Messaging;
 using CoreBanking.Reconciliation.Infrastructure.Persistence;
@@ -25,6 +26,9 @@ public static class DependencyInjection
         services.AddScoped<ILedgerItemRepository, EfLedgerItemRepository>();
         services.AddScoped<RegisterLedgerItemHandler>();
         services.AddScoped<IJournalEntryPostedProcessor, InboxJournalEntryPostedProcessor>();
+        services.AddScoped<IStatementRepository, EfStatementRepository>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.AddScoped<IngestStatementHandler>();
 
         // Reads the ledger's events from RabbitMQ. Needs a TimeProvider from the host, like the ledger.
         services.AddHostedService<JournalEntryPostedConsumer>();
