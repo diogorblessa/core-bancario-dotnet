@@ -24,5 +24,9 @@
     <Project Path="tests/CoreBanking.Reconciliation.Application.Tests/CoreBanking.Reconciliation.Application.Tests.csproj" />
     <Project Path="tests/CoreBanking.Reconciliation.Domain.Tests/CoreBanking.Reconciliation.Domain.Tests.csproj" />
     <Project Path="tests/CoreBanking.Reconciliation.IntegrationTests/CoreBanking.Reconciliation.IntegrationTests.csproj" />
+    <Project Path="tests/CoreBanking.StatementGenerator.Tests/CoreBanking.StatementGenerator.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/CoreBanking.StatementGenerator/CoreBanking.StatementGenerator.csproj" />
   </Folder>
 </Solution>
