@@ -29,9 +29,11 @@ public sealed partial class IdempotencyCleanup(
         int deleted;
         do
         {
-            // DELETE TOP (1000) straight in the database, without loading the rows. Uses IX_IdempotencyRecords_CreatedAt.
+            // Deletes the oldest 1000 straight in the database, without loading the rows. Uses
+            // IX_IdempotencyRecords_CreatedAt. The OrderBy makes the batch deterministic, so EF Core does not warn.
             deleted = await db.IdempotencyRecords
                 .Where(r => r.CreatedAt < cutoff)
+                .OrderBy(r => r.CreatedAt)
                 .Take(BatchSize)
                 .ExecuteDeleteAsync(ct);
             total += deleted;
