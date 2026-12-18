@@ -23,5 +23,8 @@ internal sealed class IdempotencyRecordConfiguration : IEntityTypeConfiguration<
 
         // SHA-256 in hexadecimal.
         builder.Property(r => r.RequestHash).HasMaxLength(64).IsUnicode(false);
+
+        // The cleanup deletes by age, so it seeks this index instead of scanning the table.
+        builder.HasIndex(r => r.CreatedAt).HasDatabaseName("IX_IdempotencyRecords_CreatedAt");
     }
 }
