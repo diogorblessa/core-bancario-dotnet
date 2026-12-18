@@ -19,6 +19,10 @@ internal sealed class JournalEntryConfiguration : IEntityTypeConfiguration<Journ
         builder.Property(e => e.Description).HasMaxLength(JournalEntry.MaxDescriptionLength);
         builder.Property(e => e.ExternalReference).HasMaxLength(JournalEntry.MaxExternalReferenceLength);
 
+        // Balance as of a date and the entries of one day (ADR 0006). Without INCLUDE, the optimizer ignored it.
+        builder.HasIndex(e => e.BookingDate)
+            .IncludeProperties(e => new { e.Id, e.RecordedAt, e.ExternalReference });
+
         // An entry can be reversed only once, even when two requests race.
         builder.HasIndex(e => e.ReversalOf)
             .IsUnique()

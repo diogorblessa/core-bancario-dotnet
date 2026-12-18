@@ -18,5 +18,10 @@ internal sealed class PostingConfiguration : IEntityTypeConfiguration<Posting>
         builder.Property(p => p.Side).HasConversion<string>().HasMaxLength(10).IsUnicode(false);
 
         builder.HasOne<Account>().WithMany().HasForeignKey(p => p.AccountId).OnDelete(DeleteBehavior.Restrict);
+
+        // Covers the balance sum, the statement and the day entries without reading the table (ADR 0006).
+        // JournalEntryId is a shadow property, so the columns go by name.
+        builder.HasIndex(p => p.AccountId)
+            .IncludeProperties(nameof(Posting.Id), nameof(Posting.Side), nameof(Posting.Amount), "JournalEntryId");
     }
 }
