@@ -1,6 +1,8 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
 using CoreBanking.Ledger.Contracts.Events;
+using CoreBanking.Reconciliation.Domain;
 
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,6 +16,8 @@ namespace CoreBanking.Reconciliation.Infrastructure.Messaging;
 
 // Consumes the ledger's events at least once: the ack goes only after the processor commits, so a crash in between
 // redelivers the message, and the inbox turns the copy into a no-op.
+// A failed message moves on by its kind: a transient failure waits in the retry queue and comes back, while poison,
+// a permanent failure or the last attempt goes to the dead-letter queue.
 public sealed partial class JournalEntryPostedConsumer(
     IServiceScopeFactory scopes, IConfiguration configuration, ILogger<JournalEntryPostedConsumer> logger)
     : BackgroundService
@@ -23,6 +27,9 @@ public sealed partial class JournalEntryPostedConsumer(
     public const ushort Prefetch = 10;
 
     private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(5);
+
+    // Enough to tell the cause in the management UI without copying a whole stack trace into every header.
+    private const int LastErrorMaxLength = 500;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -58,7 +65,10 @@ public sealed partial class JournalEntryPostedConsumer(
         };
 
         await using var connection = await factory.CreateConnectionAsync(ct);
-        await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
+        // With confirms, a publish to the retry or dead-letter queue returns only once the broker has the copy.
+        await using var channel = await connection.CreateChannelAsync(
+            new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true),
+            ct);
         await channel.BasicQosAsync(prefetchSize: 0, prefetchCount: Prefetch, global: false, ct);
         await ReconciliationTopology.DeclareAsync(channel, ct);
 
@@ -71,31 +81,144 @@ public sealed partial class JournalEntryPostedConsumer(
 
     private async Task HandleAsync(IChannel channel, BasicDeliverEventArgs delivery, CancellationToken ct)
     {
+        var retryCount = RetryCount(delivery.BasicProperties);
         try
         {
-            var messageId = Guid.Parse(delivery.BasicProperties.MessageId
-                ?? throw new InvalidOperationException("Message has no MessageId."));
-            var posted = JsonSerializer.Deserialize<JournalEntryPosted>(delivery.Body.Span, JsonSerializerOptions.Web)
-                ?? throw new InvalidOperationException("Message body is null.");
+            if (!TryRead(delivery, out var messageId, out var posted, out var poisonReason))
+            {
+                // Poison: the content will never be readable, so another attempt would fail the same way.
+                LogPoison(logger, delivery.BasicProperties.MessageId, poisonReason);
+                await MoveAsync(channel, delivery, ReconciliationTopology.DeadLetterQueue, retryCount, poisonReason, ct);
+                return;
+            }
 
-            // One scope per message: its own DbContext and transaction.
-            await using var scope = scopes.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<IJournalEntryPostedProcessor>().ProcessAsync(messageId, posted, ct);
+            try
+            {
+                // One scope per message: its own DbContext and transaction.
+                await using var scope = scopes.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<IJournalEntryPostedProcessor>()
+                    .ProcessAsync(messageId, posted, ct);
+            }
+            catch (ReconciliationException ex)
+            {
+                // Permanent: a business rule rejected the event, and it would reject it again.
+                LogPermanentFailure(logger, ex, messageId);
+                await MoveAsync(channel, delivery, ReconciliationTopology.DeadLetterQueue, retryCount, ex.Message, ct);
+                return;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                // Transient: the database or the network may be back on the next attempt.
+                if (retryCount + 1 < ReconciliationTopology.MaxAttempts)
+                {
+                    LogRetrying(logger, ex, messageId, retryCount + 1);
+                    await MoveAsync(channel, delivery, ReconciliationTopology.RetryQueue, retryCount + 1, lastError: null, ct);
+                }
+                else
+                {
+                    LogAttemptsExhausted(logger, ex, messageId, ReconciliationTopology.MaxAttempts);
+                    await MoveAsync(channel, delivery, ReconciliationTopology.DeadLetterQueue, retryCount, ex.Message, ct);
+                }
+
+                return;
+            }
 
             await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false, ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            // For now every failure goes back to the queue. Retry with a delay and the dead-letter queue come next.
-            // When the host stops mid-message there is no ack at all: the channel closes and the broker redelivers it.
-            LogProcessingFailed(logger, ex, delivery.BasicProperties.MessageId);
+            // The copy could not be published (or the ack failed): the original goes back to the queue, so nothing is
+            // lost. When the host stops mid-message there is no ack at all: the channel closes and the broker
+            // redelivers it.
+            LogMoveFailed(logger, ex, delivery.BasicProperties.MessageId);
             await channel.BasicNackAsync(delivery.DeliveryTag, multiple: false, requeue: true, ct);
         }
+    }
+
+    // Poison checks, in order: an id for the inbox, the event type this consumer knows, and a body that deserializes.
+    private static bool TryRead(
+        BasicDeliverEventArgs delivery,
+        out Guid messageId,
+        [NotNullWhen(true)] out JournalEntryPosted? posted,
+        out string reason)
+    {
+        posted = null;
+        if (!Guid.TryParse(delivery.BasicProperties.MessageId, out messageId))
+        {
+            reason = "Message has no valid MessageId.";
+            return false;
+        }
+
+        if (delivery.BasicProperties.Type != JournalEntryPosted.EventType)
+        {
+            reason = $"Unexpected message type '{delivery.BasicProperties.Type}'.";
+            return false;
+        }
+
+        try
+        {
+            posted = JsonSerializer.Deserialize<JournalEntryPosted>(delivery.Body.Span, JsonSerializerOptions.Web);
+        }
+        catch (JsonException ex)
+        {
+            reason = $"Body is not a valid event: {ex.Message}";
+            return false;
+        }
+
+        reason = posted is null ? "Message body is null." : string.Empty;
+        return posted is not null;
+    }
+
+    // Our own header, set when the message is republished. Missing, or of a type we never write, means none yet.
+    private static int RetryCount(IReadOnlyBasicProperties properties) =>
+        properties.Headers?.TryGetValue(ReconciliationTopology.RetryCountHeader, out var value) == true
+            ? value switch
+            {
+                int count => count,
+                long count => (int)count,
+                _ => 0,
+            }
+            : 0;
+
+    // Publishes a copy to the queue, through the default exchange, with the same body, MessageId and Type, and only
+    // after the broker confirms the copy acks the original. A crash in between leaves two copies, and the inbox
+    // absorbs the second one because the MessageId is the same.
+    private static async Task MoveAsync(
+        IChannel channel, BasicDeliverEventArgs delivery, string queue, int retryCount, string? lastError,
+        CancellationToken ct)
+    {
+        var properties = new BasicProperties(delivery.BasicProperties)
+        {
+            Headers = new Dictionary<string, object?>(delivery.BasicProperties.Headers ?? new Dictionary<string, object?>())
+            {
+                [ReconciliationTopology.RetryCountHeader] = retryCount,
+            },
+        };
+        if (lastError is not null)
+        {
+            properties.Headers[ReconciliationTopology.LastErrorHeader] =
+                lastError.Length <= LastErrorMaxLength ? lastError : lastError[..LastErrorMaxLength];
+        }
+
+        await channel.BasicPublishAsync(exchange: "", routingKey: queue, mandatory: true, properties, delivery.Body, ct);
+        await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false, ct);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Reconciliation consumer could not connect, retrying in 5 seconds")]
     private static partial void LogConnectFailed(ILogger logger, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Message {MessageId} failed and goes back to the queue")]
-    private static partial void LogProcessingFailed(ILogger logger, Exception exception, string? messageId);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Message {MessageId} failed, retry {Retry} in 5 seconds")]
+    private static partial void LogRetrying(ILogger logger, Exception exception, Guid messageId, int retry);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Message {MessageId} failed {Attempts} times and goes to the dead-letter queue")]
+    private static partial void LogAttemptsExhausted(ILogger logger, Exception exception, Guid messageId, int attempts);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Message {MessageId} was rejected by a business rule and goes to the dead-letter queue")]
+    private static partial void LogPermanentFailure(ILogger logger, Exception exception, Guid messageId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Message {MessageId} is unreadable and goes to the dead-letter queue: {Reason}")]
+    private static partial void LogPoison(ILogger logger, string? messageId, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Message {MessageId} could not be moved and goes back to the queue")]
+    private static partial void LogMoveFailed(ILogger logger, Exception exception, string? messageId);
 }
