@@ -43,5 +43,18 @@ Três situações precisam de resposta clara:
 - Cópias simultâneas recebem a mesma resposta e só uma executa. Os testes cobrem depósito, cadastro de cliente e encerramento de conta em paralelo.
 - A transação agora cobre a busca da chave, a operação e a gravação do registro, então os bloqueios duram mais do que um único `SaveChanges`. Deadlocks (erro 1205) ainda não são repetidos automaticamente e viram `500`. Os testes de concorrência da Tarefa 13 vão mostrar se isso precisa ser tratado.
 - A trava depende do SQL Server (`sp_getapplock`). Trocar de banco exigiria outro mecanismo, por exemplo `pg_advisory_xact_lock` no PostgreSQL.
-- A tabela `IdempotencyRecords` cresce sem limite. Uma rotina de limpeza (por exemplo, apagar registros com mais de 30 dias) fica para quando houver operação contínua.
+- Um registro só vale enquanto está dentro da retenção (seção abaixo). Depois disso, a mesma chave executa a operação de novo.
 - A chave é global, não por cliente. Quando a API tiver autenticação, a chave deve ser combinada com o cliente autenticado.
+
+## Retenção
+
+*Acrescentado em 2026-12-17, na fase 2 ([auditoria da fase 1](../auditoria/2026-12-07-auditoria-fase-1.md), DEBT-006).*
+
+**Um registro de idempotência é guardado por 7 dias.** Uma chave reenviada depois disso executa a operação de novo.
+
+- A chave protege contra o reenvio do cliente depois de um timeout ou de uma queda de rede, o que acontece em segundos ou horas. Sete dias cobrem com folga um cliente que só tenta de novo no dia seguinte ou depois de um fim de semana.
+- O serviço `IdempotencyCleanup` (um `BackgroundService` do módulo Ledger) roda na subida da API e depois a cada hora. Ele apaga em lotes de 1.000 (`DELETE TOP (1000)`) os registros com `CreatedAt` anterior a "agora menos 7 dias", até não sobrar nenhum. Lotes pequenos não seguram bloqueios sobre uma parte grande da tabela.
+- O índice `IX_IdempotencyRecords_CreatedAt` faz a limpeza buscar só os registros vencidos, sem varrer a tabela.
+- Uma falha na limpeza vai para o log e não derruba a API. A próxima rodada tenta de novo.
+- Com mais de uma instância da API, cada uma roda a sua limpeza. Dois `DELETE` sobre as mesmas linhas não causam erro: o segundo apaga zero linhas.
+- O registro não guarda dado contábil. O lançamento e o evento do outbox continuam no banco depois que a chave é apagada.
