@@ -1,3 +1,6 @@
+using CoreBanking.Reconciliation.Domain.LedgerItems;
+using CoreBanking.Reconciliation.Infrastructure.Inbox;
+
 using Microsoft.EntityFrameworkCore;
 
 namespace CoreBanking.Reconciliation.Infrastructure.Persistence;
@@ -5,6 +8,10 @@ namespace CoreBanking.Reconciliation.Infrastructure.Persistence;
 public sealed class ReconciliationDbContext(DbContextOptions<ReconciliationDbContext> options) : DbContext(options)
 {
     public const string Schema = "reconciliation";
+
+    public DbSet<LedgerItem> LedgerItems => Set<LedgerItem>();
+
+    public DbSet<ProcessedMessage> ProcessedMessages => Set<ProcessedMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

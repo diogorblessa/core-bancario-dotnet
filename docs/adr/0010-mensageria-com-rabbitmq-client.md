@@ -14,7 +14,7 @@ Gravar no banco e publicar no broker são operações em dois sistemas sem trans
 
 Num ledger, os dois casos viram diferença na conciliação. A decisão precisa dizer como o evento sai do banco, que garantia de entrega o consumidor pode esperar e o que acontece quando o broker está fora do ar.
 
-Este ADR cobre o lado de quem publica. O lado de quem consome (inbox, retry e dead-letter) entra aqui quando o consumidor for construído.
+Este ADR cobre o lado de quem publica e o consumo idempotente da conciliação. Retry e dead-letter entram aqui quando forem construídos.
 
 ## Decisão
 
@@ -28,6 +28,16 @@ Este ADR cobre o lado de quem publica. O lado de quem consome (inbox, retry e de
 - **Falha:** na primeira mensagem que falha, o relay registra `Attempts` e `LastError` (até 2.000 caracteres) nela, para o lote, salva o que já foi confirmado e descarta a conexão. O próximo ciclo reconecta. Nenhuma exceção sai do ciclo, porque uma exceção que escapa de um `BackgroundService` derruba o host.
 - **A API não depende do broker:** no compose, a `api` não tem `depends_on` do `rabbitmq`, e o `/health/ready` não verifica o broker. Com o RabbitMQ fora, os lançamentos continuam e o outbox acumula.
 
+### Consumo (2026-12-18)
+
+**O consumidor confirma (`ack`) só depois do commit, e um inbox com chave primária no `MessageId` torna a segunda cópia de uma mensagem inofensiva.**
+
+- **Consumidor:** `JournalEntryPostedConsumer`, um `BackgroundService` com `autoAck: false` e prefetch 10 (`BasicQos`). Ele declara a exchange, a fila durável `reconciliation.journal-entries` e o binding pela routing key. Se o broker estiver fora na subida, tenta de novo a cada 5 s.
+- **Inbox na mesma transação:** cada mensagem abre um escopo e uma transação. A linha de `reconciliation.ProcessedMessages` é inserida primeiro, num comando próprio, e o efeito (o `LedgerItem`) vem depois. Todo evento consumido é registrado, inclusive os ignorados, como as transferências, que não passam pela conta de liquidação.
+- **A chave primária é a única checagem:** não há `SELECT` antes. Uma cópia repetida viola `PK_ProcessedMessages` (erro 2627), a transação volta e o consumidor confirma a mensagem. Duas cópias simultâneas se resolvem no banco: a segunda espera a trava da chave e falha nela.
+- **Falha no processamento:** por enquanto, a mensagem volta para a fila (`nack` com `requeue`).
+- **Retenção:** `ProcessedMessagesCleanup` apaga as linhas com mais de 30 dias, em lotes de 1.000, na subida e depois a cada hora. Usa o índice em `ProcessedAt`, no mesmo formato da limpeza da idempotência (ADR 0007).
+
 ## Alternativas consideradas
 
 - **Publicar direto no handler, sem outbox:** é a escrita dupla descrita no contexto. Também faria cada requisição depender do broker.
@@ -36,6 +46,9 @@ Este ADR cobre o lado de quem publica. O lado de quem consome (inbox, retry e de
 - **Marca d'água por `Sequence` ou por `OccurredAt`:** consultas menores, mas pularia mensagens que fazem commit fora de ordem, o problema descrito na decisão.
 - **`mandatory: false`:** o outbox nunca trava, mas uma mensagem sem fila é confirmada e descartada pelo broker. Um consumidor que ainda não existe ou um binding com erro de digitação perderiam eventos sem nenhum sinal.
 - **Alternate exchange:** as mensagens sem rota iriam para uma fila de sobra, sem travar o relay. É mais topologia para operar e, mais tarde, mensagens para redistribuir. Faz sentido se houver vários consumidores com ciclos de vida independentes.
+- **`autoAck` ou ack antes do commit:** a mensagem sai do broker antes de o efeito estar salvo. Uma queda nesse intervalo perde o evento sem nenhum sinal. Com o ack depois do commit, a mesma queda gera uma reentrega, que o inbox absorve.
+- **Consultar o inbox antes de processar:** duas cópias simultâneas passariam as duas pela consulta. Só a restrição do banco é atômica.
+- **Deduplicar pela chave do `LedgerItem` (`JournalEntryId`):** funcionaria para esse efeito, mas não registra os eventos ignorados, e cada efeito novo precisaria da sua própria regra. O inbox é uma regra só, por mensagem.
 - **Travar as linhas lidas (`UPDLOCK, READPAST`) ou eleger um relay só:** evitaria publicação duplicada com várias instâncias da API. Hoje há uma instância, e o consumidor já precisa tratar duplicatas de qualquer forma.
 
 ## Consequências
@@ -47,3 +60,6 @@ Este ADR cobre o lado de quem publica. O lado de quem consome (inbox, retry e de
 - Duas instâncias da API publicariam as mesmas mensagens em duplicidade. O consumidor absorve, mas o tráfego dobra.
 - O relay consulta o banco a cada segundo. Para essa consulta não encher o log, o log de comandos do EF Core (`Microsoft.EntityFrameworkCore.Database.Command`) passou a `Warning` na API. Comandos que falham continuam no log.
 - As linhas já processadas do outbox não são apagadas. Uma limpeza por idade entra quando o volume pedir.
+- Uma cópia que chegue mais de 30 dias depois da original seria processada de novo. O relay e o broker reentregam em segundos ou minutos, então a janela cobre qualquer reentrega real.
+- Até o retry com espera entrar, uma mensagem que sempre falha volta para a fila sem parar e gera um log `Warning` a cada tentativa.
+- A conciliação lê o mesmo `CoreBanking` do ledger, no schema `reconciliation`, com migrations e migrator próprios. A connection string já é dela (`ConnectionStrings:Reconciliation`), então a separação dos bancos muda só a configuração.

@@ -7,4 +7,7 @@ public static class LedgerEvents
     public const string Exchange = "ledger.events";
 
     public const string JournalEntryPostedRoutingKey = "journal-entry.posted";
+
+    // The account whose lines mirror the external bank statement. Deposits debit it; withdrawals credit it.
+    public const string SettlementAccountCode = "1.1.2";
 }
