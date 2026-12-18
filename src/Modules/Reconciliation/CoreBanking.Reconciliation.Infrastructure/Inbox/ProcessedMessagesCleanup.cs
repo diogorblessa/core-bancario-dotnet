@@ -30,9 +30,11 @@ public sealed partial class ProcessedMessagesCleanup(
         int deleted;
         do
         {
-            // DELETE TOP (1000) straight in the database, without loading the rows. Uses IX_ProcessedMessages_ProcessedAt.
+            // Deletes the oldest 1000 straight in the database, without loading the rows. Uses
+            // IX_ProcessedMessages_ProcessedAt. The OrderBy makes the batch deterministic, so EF Core does not warn.
             deleted = await db.ProcessedMessages
                 .Where(m => m.ProcessedAt < cutoff)
+                .OrderBy(m => m.ProcessedAt)
                 .Take(BatchSize)
                 .ExecuteDeleteAsync(ct);
             total += deleted;
