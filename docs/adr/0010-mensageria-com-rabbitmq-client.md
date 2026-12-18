@@ -14,7 +14,7 @@ Gravar no banco e publicar no broker são operações em dois sistemas sem trans
 
 Num ledger, os dois casos viram diferença na conciliação. A decisão precisa dizer como o evento sai do banco, que garantia de entrega o consumidor pode esperar e o que acontece quando o broker está fora do ar.
 
-Este ADR cobre o lado de quem publica e o consumo idempotente da conciliação. Retry e dead-letter entram aqui quando forem construídos.
+Este ADR cobre o lado de quem publica, o consumo idempotente da conciliação e o tratamento das falhas no consumo (retry e dead-letter).
 
 ## Decisão
 
@@ -35,8 +35,21 @@ Este ADR cobre o lado de quem publica e o consumo idempotente da conciliação. 
 - **Consumidor:** `JournalEntryPostedConsumer`, um `BackgroundService` com `autoAck: false` e prefetch 10 (`BasicQos`). Ele declara a exchange, a fila durável `reconciliation.journal-entries` e o binding pela routing key. Se o broker estiver fora na subida, tenta de novo a cada 5 s.
 - **Inbox na mesma transação:** cada mensagem abre um escopo e uma transação. A linha de `reconciliation.ProcessedMessages` é inserida primeiro, num comando próprio, e o efeito (o `LedgerItem`) vem depois. Todo evento consumido é registrado, inclusive os ignorados, como as transferências, que não passam pela conta de liquidação.
 - **A chave primária é a única checagem:** não há `SELECT` antes. Uma cópia repetida viola `PK_ProcessedMessages` (erro 2627), a transação volta e o consumidor confirma a mensagem. Duas cópias simultâneas se resolvem no banco: a segunda espera a trava da chave e falha nela.
-- **Falha no processamento:** por enquanto, a mensagem volta para a fila (`nack` com `requeue`).
+- **Falha no processamento:** ver "Retry e dead-letter".
 - **Retenção:** `ProcessedMessagesCleanup` apaga as linhas com mais de 30 dias, em lotes de 1.000, na subida e depois a cada hora. Usa o índice em `ProcessedAt`, no mesmo formato da limpeza da idempotência (ADR 0007).
+
+### Retry e dead-letter (2026-12-18)
+
+**O consumidor classifica cada falha. Só a transitória é tentada de novo, depois de 5 s numa fila de espera, até 3 tentativas no total; o resto vai para uma fila de mensagens mortas (DLQ), que é operada por pessoas.**
+
+- **Filas:** `reconciliation.journal-entries.retry` tem `x-message-ttl` de 5.000 ms, `x-dead-letter-exchange` `""` (a exchange padrão) e `x-dead-letter-routing-key` igual à fila principal, e não tem consumidor: quando o prazo vence, o broker devolve a mensagem à fila principal. `reconciliation.journal-entries.dlq` é uma fila durável comum. A fila principal não mudou de argumentos, então quem já a tinha declarado não recebe `PRECONDITION_FAILED`.
+- **Classificação:**
+  - **Venenosa** (`MessageId` que não é um `Guid`, `Type` diferente de `ledger.journal_entry_posted.v1` ou corpo que não desserializa): DLQ na hora, sem chamar o processador.
+  - **Permanente** (`ReconciliationException`, uma regra de negócio): DLQ na hora. Um estorno antigo, gravado sem referência externa, cai aqui.
+  - **Transitória** (qualquer outra exceção, como o banco fora do ar): fila de retry enquanto `x-retry-count + 1 < 3`, e DLQ na terceira falha.
+- **Contagem própria:** o header `x-retry-count` conta os retries já feitos. O `x-death` do broker não serve de contador, porque o broker o ignora numa mensagem republicada por cliente, e ele recomeçaria a cada volta. Ele fica como histórico.
+- **Republicar antes do ack:** o consumidor publica uma cópia (mesmo corpo, `MessageId`, `Type` e headers, com `x-retry-count` atualizado e, na DLQ, `x-last-error` com até 500 caracteres) pela exchange padrão, com publisher confirm, e só depois confirma a original. Se a cópia não sair, a original volta para a fila (`nack` com `requeue`). Uma queda entre o confirm da cópia e o ack da original deixa duas cópias com o mesmo `MessageId`, e o inbox absorve a segunda.
+- **Reprocessar a DLQ:** depois de corrigir a causa, as mensagens são movidas para a fila principal pelo painel ("Move messages", plugin `rabbitmq_shovel_management`). O inbox torna isso seguro, e as venenosas voltam para a DLQ. Uma mensagem movida mantém o `x-retry-count`, então tem uma tentativa só antes de voltar.
 
 ## Alternativas consideradas
 
@@ -49,6 +62,11 @@ Este ADR cobre o lado de quem publica e o consumo idempotente da conciliação. 
 - **`autoAck` ou ack antes do commit:** a mensagem sai do broker antes de o efeito estar salvo. Uma queda nesse intervalo perde o evento sem nenhum sinal. Com o ack depois do commit, a mesma queda gera uma reentrega, que o inbox absorve.
 - **Consultar o inbox antes de processar:** duas cópias simultâneas passariam as duas pela consulta. Só a restrição do banco é atômica.
 - **Deduplicar pela chave do `LedgerItem` (`JournalEntryId`):** funcionaria para esse efeito, mas não registra os eventos ignorados, e cada efeito novo precisaria da sua própria regra. O inbox é uma regra só, por mensagem.
+- **`nack` com `requeue` em toda falha:** a mensagem volta à frente da fila e é reentregue na hora. Uma falha que persiste vira um laço quente, que gasta CPU, enche o log e ocupa as vagas do prefetch.
+- **`nack` sem `requeue` com DLX na fila principal:** o broker levaria a mensagem à DLQ sozinho, mas não permite mudar os headers, então não haveria `x-retry-count` nem `x-last-error`. E acrescentar argumentos a uma fila que já existe dá `PRECONDITION_FAILED`.
+- **Esperar no consumidor (`Task.Delay`) antes de tentar de novo:** segura uma vaga do prefetch e a mensagem na memória durante a espera, e perde a contagem se o processo cair.
+- **Plugin `delayed-message-exchange` ou várias filas de espera (5 s, 30 s, 5 min):** atraso por mensagem ou backoff exponencial. O plugin é mais uma peça para instalar no broker, e o backoff é mais topologia. Uma espera fixa de 5 s cobre as falhas transitórias deste volume.
+- **Policies no broker em vez de argumentos na declaração:** mudam TTL e DLX sem redeploy, mas tiram a topologia do código. Entram na lista do que mudaria em produção.
 - **Travar as linhas lidas (`UPDLOCK, READPAST`) ou eleger um relay só:** evitaria publicação duplicada com várias instâncias da API. Hoje há uma instância, e o consumidor já precisa tratar duplicatas de qualquer forma.
 
 ## Consequências
@@ -61,5 +79,6 @@ Este ADR cobre o lado de quem publica e o consumo idempotente da conciliação. 
 - O relay consulta o banco a cada segundo. Para essa consulta não encher o log, o log de comandos do EF Core (`Microsoft.EntityFrameworkCore.Database.Command`) passou a `Warning` na API. Comandos que falham continuam no log.
 - As linhas já processadas do outbox não são apagadas. Uma limpeza por idade entra quando o volume pedir.
 - Uma cópia que chegue mais de 30 dias depois da original seria processada de novo. O relay e o broker reentregam em segundos ou minutos, então a janela cobre qualquer reentrega real.
-- Até o retry com espera entrar, uma mensagem que sempre falha volta para a fila sem parar e gera um log `Warning` a cada tentativa.
+- Uma falha transitória que dura mais que as 3 tentativas (cerca de 10 s mais o tempo de cada tentativa) leva a mensagem para a DLQ. Ela não se perde, mas exige alguém para reprocessar. Cada mensagem na DLQ gera um log `Error`.
+- O plugin de shovel, usado para mover mensagens da DLQ, não vem ativo na imagem do compose. Ele é ativado à mão no container (`rabbitmq-plugins enable rabbitmq_shovel rabbitmq_shovel_management`).
 - A conciliação lê o mesmo `CoreBanking` do ledger, no schema `reconciliation`, com migrations e migrator próprios. A connection string já é dela (`ConnectionStrings:Reconciliation`), então a separação dos bancos muda só a configuração.
