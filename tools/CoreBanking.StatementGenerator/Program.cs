@@ -9,13 +9,25 @@ using CoreBanking.StatementGenerator;
 // Exit codes: 0 written, 1 bad arguments or API error, 2 more divergences than entries.
 const string SettlementAccount = "1.1.2";
 const int PageSize = 200;
+string[] knownOptions = ["api", "date", "drop", "mismatch", "extra", "output"];
 
 var options = new Dictionary<string, string>(StringComparer.Ordinal);
 for (var i = 0; i < args.Length; i += 2)
 {
-    if (!args[i].StartsWith("--", StringComparison.Ordinal) || i + 1 >= args.Length)
+    if (!args[i].StartsWith("--", StringComparison.Ordinal))
     {
         return Fail($"Unexpected argument: {args[i]}");
+    }
+
+    if (!knownOptions.Contains(args[i][2..]))
+    {
+        return Fail($"Unknown option: {args[i]}");
+    }
+
+    // A value that starts with "--" is the next option: the current one has no value.
+    if (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal))
+    {
+        return Fail($"Missing value for {args[i]}");
     }
 
     options[args[i][2..]] = args[i + 1];
@@ -33,13 +45,17 @@ if (!TryCount("drop", out var drop) || !TryCount("mismatch", out var mismatch) |
 }
 
 var api = options.GetValueOrDefault("api", "http://localhost:8080");
+if (!Uri.TryCreate(api, UriKind.Absolute, out var apiUri) || apiUri.Scheme is not ("http" or "https"))
+{
+    return Fail($"--api must be an http or https URL: {api}");
+}
 
 List<LedgerEntryDto> entries;
 try
 {
-    entries = await FetchDayAsync(new Uri(api), date);
+    entries = await FetchDayAsync(apiUri, date);
 }
-catch (HttpRequestException ex)
+catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
 {
     return Fail($"Could not read the ledger at {api}: {ex.Message}");
 }
@@ -67,8 +83,15 @@ catch (ArgumentException ex)
 var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 if (options.TryGetValue("output", out var output))
 {
-    await using var writer = new StreamWriter(output, append: false, utf8);
-    StatementBuilder.WriteCsv(writer, lines);
+    try
+    {
+        await using var writer = new StreamWriter(output, append: false, utf8);
+        StatementBuilder.WriteCsv(writer, lines);
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+    {
+        return Fail($"Could not write {output}: {ex.Message}");
+    }
 }
 else
 {
