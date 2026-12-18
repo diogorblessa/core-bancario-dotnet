@@ -53,6 +53,9 @@ namespace CoreBanking.Ledger.Infrastructure.Persistence.Migrations
 
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Key"), false);
 
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("IX_IdempotencyRecords_CreatedAt");
+
                     b.ToTable("IdempotencyRecords", "ledger");
                 });
 
