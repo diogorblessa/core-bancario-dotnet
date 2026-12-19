@@ -19,7 +19,7 @@ namespace CoreBanking.Reconciliation.IntegrationTests.Concurrency;
 [Collection(ReconciliationCollection.Name)]
 public sealed class ReconciliationConcurrencyTests(ReconciliationFixture fixture) : IDisposable
 {
-    private readonly ReconciliationApiFactory _api = new(fixture.Configuration.GetConnectionString("Reconciliation")!);
+    private readonly ReconciliationServiceFactory _api = new(fixture.Configuration.GetConnectionString("Reconciliation")!);
 
     [Fact]
     public async Task UploadAndNewItemSameDate_ResultIncludesItem()

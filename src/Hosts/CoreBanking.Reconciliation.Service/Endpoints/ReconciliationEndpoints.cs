@@ -7,7 +7,7 @@ using CoreBanking.Reconciliation.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
-namespace CoreBanking.Api.Endpoints;
+namespace CoreBanking.Reconciliation.Service.Endpoints;
 
 // Errors are exceptions, turned into ProblemDetails by ReconciliationExceptionHandler.
 public static class ReconciliationEndpoints

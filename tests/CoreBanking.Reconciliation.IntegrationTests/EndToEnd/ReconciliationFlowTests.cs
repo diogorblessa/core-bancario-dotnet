@@ -11,7 +11,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CoreBanking.Reconciliation.IntegrationTests.EndToEnd;
 
-// From a deposit in the ledger to the reconciliation of its date, through the outbox, RabbitMQ and the consumer.
+// From a deposit in the ledger's API to the reconciliation in its own service, through the outbox, RabbitMQ and the
+// consumer: two hosts, two databases, and the broker as the only link between them.
 // The date is today's and shared with other tests, so every assertion filters by this test's references.
 [Collection(ReconciliationCollection.Name)]
 public sealed class ReconciliationFlowTests(ReconciliationFixture fixture)
@@ -21,7 +22,11 @@ public sealed class ReconciliationFlowTests(ReconciliationFixture fixture)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var api = new FullApiFactory(fixture.Configuration);
+        await using var service = new FullServiceFactory(fixture.Configuration);
         using var client = api.CreateClient();
+
+        // Creating the client starts the host, and with it the consumer.
+        using var reconciliation = service.CreateClient();
         var prefix = $"E2E-{Guid.NewGuid():N}";
 
         var accountId = await CreateAccountAsync(client, ct);
@@ -37,9 +42,9 @@ public sealed class ReconciliationFlowTests(ReconciliationFixture fixture)
             { new StringContent(day), "date" },
             { new ByteArrayContent(Encoding.UTF8.GetBytes(csv)), "file", "extrato.csv" },
         };
-        (await client.PostAsync("/statements", form, ct)).EnsureSuccessStatusCode();
+        (await reconciliation.PostAsync("/statements", form, ct)).EnsureSuccessStatusCode();
 
-        var view = await client.GetFromJsonAsync<JsonElement>($"/reconciliations?date={day}", ct);
+        var view = await reconciliation.GetFromJsonAsync<JsonElement>($"/reconciliations?date={day}", ct);
         var statuses = view.GetProperty("items").EnumerateArray()
             .Where(i => i.GetProperty("externalReference").GetString()!.StartsWith(prefix, StringComparison.Ordinal))
             .ToDictionary(i => i.GetProperty("externalReference").GetString()!, i => i.GetProperty("status").GetString());
