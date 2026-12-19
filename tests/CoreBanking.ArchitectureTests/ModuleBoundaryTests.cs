@@ -12,6 +12,8 @@ public class ModuleBoundaryTests
     [InlineData("CoreBanking.Reconciliation.Application")]
     [InlineData("CoreBanking.Reconciliation.Infrastructure")]
     [InlineData("CoreBanking.Reconciliation.Contracts")]
+    // The host of the extracted service: it reads the ledger only through the event in Ledger.Contracts.
+    [InlineData("CoreBanking.Reconciliation.Service")]
     public void ReconciliationAssemblies_DependOnlyOnLedgerContracts(string assemblyName)
     {
         var result = Types.InAssembly(Assembly.Load(assemblyName))
@@ -30,6 +32,8 @@ public class ModuleBoundaryTests
     [InlineData("CoreBanking.Ledger.Application")]
     [InlineData("CoreBanking.Ledger.Infrastructure")]
     [InlineData("CoreBanking.Ledger.Contracts")]
+    // The ledger's host: since the extraction it no longer hosts the reconciliation.
+    [InlineData("CoreBanking.Api")]
     public void LedgerAssemblies_DoNotDependOnReconciliation(string assemblyName)
     {
         var result = Types.InAssembly(Assembly.Load(assemblyName))
