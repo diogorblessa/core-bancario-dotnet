@@ -29,7 +29,7 @@ internal sealed class StatementConfiguration : IEntityTypeConfiguration<Statemen
 
             // The number comes from the file. Without this, EF Core would make the int part of the key an IDENTITY.
             lines.Property(l => l.LineNumber).ValueGeneratedNever();
-            lines.Property(l => l.ExternalReference).HasMaxLength(LedgerItem.MaxExternalReferenceLength).IsUnicode(false);
+            lines.Property(l => l.ExternalReference).HasMaxLength(LedgerItem.MaxExternalReferenceLength);
         });
         builder.Navigation(s => s.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
     }

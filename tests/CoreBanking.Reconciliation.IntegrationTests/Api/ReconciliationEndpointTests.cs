@@ -3,10 +3,13 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 
+using CoreBanking.Ledger.Contracts.Events;
+using CoreBanking.Reconciliation.Infrastructure.Messaging;
 using CoreBanking.Reconciliation.IntegrationTests.Infrastructure;
 
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CoreBanking.Reconciliation.IntegrationTests.Api;
 
@@ -56,6 +59,48 @@ public sealed class ReconciliationEndpointTests(ReconciliationFixture fixture) :
             Assert.Equal("MissingInLedger", item.GetProperty("status").GetString());
             Assert.Equal("10.00", item.GetProperty("statementAmount").GetRawText());
         }
+    }
+
+    // References outside Latin-1 must survive the database, or two different ones could be matched.
+    [Fact]
+    public async Task UnicodeReferences_AreKeptAndNotMatchedWithEachOther()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var date = new DateOnly(2026, 4, 3);
+        await ProcessDepositAsync("PIX-日本", 100m, date, ct);
+        using var content = new MultipartFormDataContent
+        {
+            { new StringContent("2026-04-03"), "date" },
+            { new ByteArrayContent(Encoding.UTF8.GetBytes("external_reference,date,amount\nPIX-中国,2026-04-03,100.00\n")), "file", "extrato.csv" },
+        };
+        var upload = await _api.CreateClient().PostAsync("/statements", content, ct);
+
+        // A new item of the date reconciles it again, now reading both sides from the database.
+        await ProcessDepositAsync("OUTRO-1", 5m, date, ct);
+        var view = await ReadAsync(await _api.CreateClient().GetAsync("/reconciliations?date=2026-04-03", ct));
+
+        Assert.Equal(HttpStatusCode.OK, upload.StatusCode);
+        Assert.Equal(0, view.GetProperty("summary").GetProperty("Matched").GetInt32());
+        var items = view.GetProperty("items").EnumerateArray()
+            .ToDictionary(i => i.GetProperty("externalReference").GetString()!, i => i.GetProperty("status").GetString());
+        Assert.Equal("MissingInStatement", items["PIX-日本"]);
+        Assert.Equal("MissingInLedger", items["PIX-中国"]);
+    }
+
+    private async Task ProcessDepositAsync(string reference, decimal amount, DateOnly date, CancellationToken ct)
+    {
+        var posted = new JournalEntryPosted(
+            Guid.NewGuid(),
+            date,
+            DateTimeOffset.UtcNow,
+            reference,
+            ReversalOf: null,
+            [
+                new PostedLine(Guid.NewGuid(), LedgerEvents.SettlementAccountCode, "Debit", amount),
+                new PostedLine(Guid.NewGuid(), "4.1.1.000001", "Credit", amount),
+            ]);
+        await using var scope = fixture.Scopes.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IJournalEntryPostedProcessor>().ProcessAsync(Guid.NewGuid(), posted, ct);
     }
 
     public void Dispose() => _api.Dispose();

@@ -39,8 +39,7 @@ namespace CoreBanking.Reconciliation.Infrastructure.Persistence.Migrations
                     b.Property<string>("ExternalReference")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(100)");
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<DateTimeOffset>("RecordedAt")
                         .HasColumnType("datetimeoffset");
@@ -66,8 +65,7 @@ namespace CoreBanking.Reconciliation.Infrastructure.Persistence.Migrations
                     b.Property<string>("ExternalReference")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(100)");
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<Guid?>("JournalEntryId")
                         .HasColumnType("uniqueidentifier");
@@ -142,8 +140,7 @@ namespace CoreBanking.Reconciliation.Infrastructure.Persistence.Migrations
                             b1.Property<string>("ExternalReference")
                                 .IsRequired()
                                 .HasMaxLength(100)
-                                .IsUnicode(false)
-                                .HasColumnType("varchar(100)");
+                                .HasColumnType("nvarchar(100)");
 
                             b1.HasKey("Date", "LineNumber");
 

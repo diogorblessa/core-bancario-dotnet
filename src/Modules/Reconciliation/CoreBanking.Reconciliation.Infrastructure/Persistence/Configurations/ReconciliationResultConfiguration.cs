@@ -19,7 +19,7 @@ internal sealed class ReconciliationResultConfiguration : IEntityTypeConfigurati
         builder.Property<int>(Position).ValueGeneratedNever();
         builder.HasKey(nameof(ReconciliationResult.Date), Position);
 
-        builder.Property(r => r.ExternalReference).HasMaxLength(LedgerItem.MaxExternalReferenceLength).IsUnicode(false);
+        builder.Property(r => r.ExternalReference).HasMaxLength(LedgerItem.MaxExternalReferenceLength);
 
         // As text, so a query in the database reads "Matched" instead of 0.
         builder.Property(r => r.Status).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
