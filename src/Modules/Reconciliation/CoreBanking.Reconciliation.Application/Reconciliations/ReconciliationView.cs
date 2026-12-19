@@ -6,4 +6,7 @@ public sealed record ReconciliationView(
     DateOnly Date,
     DateTimeOffset StatementUploadedAt,
     IReadOnlyDictionary<ReconciliationStatus, int> Summary,
+    int TotalItems,
+    int Page,
+    int PageSize,
     IReadOnlyList<ReconciliationResult> Items);

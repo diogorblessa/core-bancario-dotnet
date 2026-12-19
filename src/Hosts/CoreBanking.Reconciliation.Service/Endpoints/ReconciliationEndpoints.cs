@@ -32,7 +32,8 @@ public static class ReconciliationEndpoints
         return app;
     }
 
-    // Answers with the reconciliation of the date, so the bank sees the result of its upload right away.
+    // Answers with the reconciliation of the date (summary and first page), so the bank sees the result of its upload
+    // right away.
     private static async Task<Ok<ReconciliationView>> UploadStatementAsync(
         [FromForm] DateOnly date,
         IFormFile file,
@@ -47,7 +48,7 @@ public static class ReconciliationEndpoints
 
         using var csv = new StreamReader(file.OpenReadStream(), StrictUtf8, detectEncodingFromByteOrderMarks: false);
         await handler.HandleAsync(new IngestStatementCommand(date, csv), ct);
-        var view = await reconciliation.HandleAsync(date, ct);
+        var view = await reconciliation.HandleAsync(date, 1, Paging.DefaultPageSize, ct);
         await transaction.CommitAsync(ct);
 
         return TypedResults.Ok(view);
@@ -56,6 +57,8 @@ public static class ReconciliationEndpoints
     private static async Task<Ok<ReconciliationView>> GetReconciliationAsync(
         [FromQuery] DateOnly date,
         GetReconciliationHandler handler,
-        CancellationToken ct) =>
-        TypedResults.Ok(await handler.HandleAsync(date, ct));
+        CancellationToken ct,
+        int page = 1,
+        int pageSize = Paging.DefaultPageSize) =>
+        TypedResults.Ok(await handler.HandleAsync(date, page, pageSize, ct));
 }

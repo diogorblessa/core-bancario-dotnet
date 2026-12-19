@@ -26,13 +26,22 @@ internal sealed class EfReconciliationResultRepository(ReconciliationDbContext d
     }
 
     // Read-only: the results are shown, never changed in place.
-    public async Task<IReadOnlyList<ReconciliationResult>> GetAsync(DateOnly date, CancellationToken ct) =>
+    public async Task<IReadOnlyList<ReconciliationResult>> GetPageAsync(DateOnly date, int skip, int take, CancellationToken ct) =>
         await db.ReconciliationResults
             .AsNoTracking()
             .Where(r => r.Date == date)
             .OrderBy(r => r.ExternalReference)
             .ThenBy(r => EF.Property<int>(r, ReconciliationResultConfiguration.Position))
+            .Skip(skip)
+            .Take(take)
             .ToListAsync(ct);
+
+    public async Task<IReadOnlyDictionary<ReconciliationStatus, int>> CountByStatusAsync(DateOnly date, CancellationToken ct) =>
+        await db.ReconciliationResults
+            .Where(r => r.Date == date)
+            .GroupBy(r => r.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Status, g => g.Count, ct);
 
     private void EnsureTransaction()
     {

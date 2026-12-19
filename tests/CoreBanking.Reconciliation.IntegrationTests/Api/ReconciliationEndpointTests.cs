@@ -111,6 +111,30 @@ public sealed class ReconciliationEndpointTests(ReconciliationFixture fixture) :
         Assert.Equal([("PIX-1", "Matched"), ("pix-1", "MissingInLedger")], items);
     }
 
+    [Fact]
+    public async Task Get_IsPaged_SummaryCountsTheWholeDate()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var content = new MultipartFormDataContent
+        {
+            { new StringContent("2026-04-05"), "date" },
+            { new ByteArrayContent(Encoding.UTF8.GetBytes("external_reference,date,amount\nA,2026-04-05,1.00\nB,2026-04-05,2.00\nC,2026-04-05,3.00\n")), "file", "extrato.csv" },
+        };
+        await _api.CreateClient().PostAsync("/statements", content, ct);
+
+        var page = await ReadAsync(await _api.CreateClient().GetAsync("/reconciliations?date=2026-04-05&page=2&pageSize=2", ct));
+        var tooLarge = await _api.CreateClient().GetAsync("/reconciliations?date=2026-04-05&pageSize=201", ct);
+
+        Assert.Equal(3, page.GetProperty("summary").GetProperty("MissingInLedger").GetInt32());
+        Assert.Equal(3, page.GetProperty("totalItems").GetInt32());
+        Assert.Equal(2, page.GetProperty("page").GetInt32());
+        Assert.Equal(2, page.GetProperty("pageSize").GetInt32());
+        Assert.Equal("C", Assert.Single(page.GetProperty("items").EnumerateArray()).GetProperty("externalReference").GetString());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, tooLarge.StatusCode);
+        var problem = await tooLarge.Content.ReadFromJsonAsync<ProblemDetails>(ct);
+        Assert.Equal("query.invalid_page_size", problem!.Extensions["code"]?.ToString());
+    }
+
     private async Task ProcessDepositAsync(string reference, decimal amount, DateOnly date, CancellationToken ct)
     {
         var posted = new JournalEntryPosted(

@@ -28,6 +28,14 @@ public sealed class InMemoryReconciliationResultRepository : IReconciliationResu
         return Task.CompletedTask;
     }
 
+    public Task<IReadOnlyList<ReconciliationResult>> GetPageAsync(DateOnly date, int skip, int take, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ReconciliationResult>>((_results.GetValueOrDefault(date) ?? []).Skip(skip).Take(take).ToList());
+
+    public Task<IReadOnlyDictionary<ReconciliationStatus, int>> CountByStatusAsync(DateOnly date, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<ReconciliationStatus, int>>(
+            (_results.GetValueOrDefault(date) ?? []).GroupBy(r => r.Status).ToDictionary(g => g.Key, g => g.Count()));
+
+    // For the tests: every result of the date, in order.
     public Task<IReadOnlyList<ReconciliationResult>> GetAsync(DateOnly date, CancellationToken ct) =>
         Task.FromResult(_results.GetValueOrDefault(date) ?? []);
 }
