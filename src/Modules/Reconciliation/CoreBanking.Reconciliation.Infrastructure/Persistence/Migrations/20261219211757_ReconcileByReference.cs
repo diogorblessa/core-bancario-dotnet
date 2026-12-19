@@ -56,6 +56,23 @@ namespace CoreBanking.Reconciliation.Infrastructure.Persistence.Migrations
                 oldType: "nvarchar(100)",
                 oldMaxLength: 100);
 
+            // Rows written before LedgerItem trimmed its reference can hold "PIX-1 ". SQL Server ignores trailing spaces
+            // when it compares strings, the Reconciler does not, so the old row and a new "PIX-1" would be two groups
+            // with the same key. Trimmed like string.Trim() does for the usual whitespace. The old positions are unique
+            // per date, so the trimmed rows still fit the new key; their results are refreshed by the next upload.
+            migrationBuilder.Sql(
+                """
+                UPDATE reconciliation.LedgerItems
+                SET ExternalReference = TRIM(NCHAR(32) + NCHAR(9) + NCHAR(10) + NCHAR(13) + NCHAR(160) FROM ExternalReference)
+                WHERE DATALENGTH(ExternalReference)
+                    <> DATALENGTH(TRIM(NCHAR(32) + NCHAR(9) + NCHAR(10) + NCHAR(13) + NCHAR(160) FROM ExternalReference));
+
+                UPDATE reconciliation.ReconciliationResults
+                SET ExternalReference = TRIM(NCHAR(32) + NCHAR(9) + NCHAR(10) + NCHAR(13) + NCHAR(160) FROM ExternalReference)
+                WHERE DATALENGTH(ExternalReference)
+                    <> DATALENGTH(TRIM(NCHAR(32) + NCHAR(9) + NCHAR(10) + NCHAR(13) + NCHAR(160) FROM ExternalReference));
+                """);
+
             migrationBuilder.AddPrimaryKey(
                 name: "PK_ReconciliationResults",
                 schema: "reconciliation",
@@ -128,6 +145,16 @@ namespace CoreBanking.Reconciliation.Infrastructure.Persistence.Migrations
                 oldType: "nvarchar(100)",
                 oldMaxLength: 100,
                 oldCollation: "Latin1_General_100_BIN2");
+
+            // Positions count inside each reference, so two references of a date both start at 0. The old key is
+            // (date, position): number them again across the date, in the order a read returns them.
+            migrationBuilder.Sql(
+                """
+                WITH Numbered AS (
+                    SELECT Position, ROW_NUMBER() OVER (PARTITION BY Date ORDER BY ExternalReference, Position) - 1 AS NewPosition
+                    FROM reconciliation.ReconciliationResults)
+                UPDATE Numbered SET Position = NewPosition;
+                """);
 
             migrationBuilder.AddPrimaryKey(
                 name: "PK_ReconciliationResults",
