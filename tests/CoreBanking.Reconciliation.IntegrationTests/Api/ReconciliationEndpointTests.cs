@@ -75,20 +75,20 @@ public sealed class ReconciliationEndpointTests(ReconciliationFixture fixture) :
         };
         var upload = await _api.CreateClient().PostAsync("/statements", content, ct);
 
-        // A new item of the date reconciles it again, now reading both sides from the database.
-        await ProcessDepositAsync("OUTRO-1", 5m, date, ct);
+        // A new item recomputes its reference group, reading both sides from the database. Stored as "PIX-??", the
+        // query for "PIX-中国" would also return the "PIX-日本" item.
+        await ProcessDepositAsync("PIX-中国", 100m, date, ct);
         var view = await ReadAsync(await _api.CreateClient().GetAsync("/reconciliations?date=2026-04-03", ct));
 
         Assert.Equal(HttpStatusCode.OK, upload.StatusCode);
-        Assert.Equal(0, view.GetProperty("summary").GetProperty("Matched").GetInt32());
         var items = view.GetProperty("items").EnumerateArray()
-            .ToDictionary(i => i.GetProperty("externalReference").GetString()!, i => i.GetProperty("status").GetString());
-        Assert.Equal("MissingInStatement", items["PIX-日本"]);
-        Assert.Equal("MissingInLedger", items["PIX-中国"]);
+            .Select(i => (i.GetProperty("externalReference").GetString(), i.GetProperty("status").GetString()))
+            .ToList();
+        Assert.Equal([("PIX-中国", "Matched"), ("PIX-日本", "MissingInStatement")], items);
     }
 
-    // The Reconciler compares references exactly. The database must too, or recomputing "PIX-1" would also read and
-    // replace "pix-1".
+    // The Reconciler compares references exactly. The database must too: comparing them as equal, recomputing "PIX-1"
+    // would also read "pix-1", and the two groups would collide on the key (date, reference, position 0).
     [Fact]
     public async Task ReferencesDifferingOnlyInCase_AreSeparateGroups()
     {

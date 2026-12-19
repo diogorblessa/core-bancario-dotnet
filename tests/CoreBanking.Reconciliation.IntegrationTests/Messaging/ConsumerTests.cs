@@ -163,6 +163,37 @@ public sealed class ConsumerTests(ReconciliationFixture fixture)
         }
     }
 
+    // Automatic recovery is off, so a connection the broker closes (a restart, for example) must end the subscription
+    // like a deleted queue does, and the consumer connects again.
+    [Fact]
+    public async Task ConnectionClosedByBroker_ConsumerComesBack()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var posted = Deposit(35m);
+        using var consumer = new JournalEntryPostedConsumer(
+            fixture.Scopes, fixture.Configuration, NullLogger<JournalEntryPostedConsumer>.Instance);
+        await consumer.StartAsync(ct);
+        try
+        {
+            await using (var before = await fixture.ConnectToRabbitMqAsync(ct))
+            {
+                await WaitForConsumerAsync(before, ct);
+            }
+
+            await fixture.CloseRabbitMqConnectionsAsync(ct);
+
+            await using var connection = await fixture.ConnectToRabbitMqAsync(ct);
+            await WaitForConsumerAsync(connection, ct);
+            await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
+            await PublishAsync(channel, Guid.NewGuid(), posted, retryCount: null, ct);
+            await WaitForLedgerItemAsync(posted.JournalEntryId, ct);
+        }
+        finally
+        {
+            await consumer.StopAsync(CancellationToken.None);
+        }
+    }
+
     // The inbox row is saved first, then the ledger item. If saving the item fails, the rollback also removes the inbox
     // row, so the next delivery processes the message instead of skipping it as a duplicate.
     [Fact]
