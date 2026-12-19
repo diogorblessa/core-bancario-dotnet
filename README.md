@@ -95,9 +95,11 @@ O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.htt
 | `GET /periods/{yyyy-MM}` | Situação de um período | `200` |
 | `GET /accounts/{id}/balance?asOf=yyyy-MM-dd` | Saldo hoje ou numa data passada | `200` com `balance` |
 | `GET /accounts/{id}/entries?page=1&pageSize=50` | Extrato paginado (até 200 por página) | `200` |
+| `POST /statements` | Recebe o extrato do banco de uma data (multipart com `date` e `file`, CSV de até 5 MB). Reenviar a mesma data substitui o extrato | `202` |
 
 - **Data contábil:** depósito, saque e transferência aceitam `bookingDate`. Sem ele, vale a data de hoje no fuso de São Paulo. A data pode ser retroativa desde que o período esteja aberto ([ADR 0005](docs/adr/0005-data-contabil-com-fechamento-mensal.md)). O calendário começa em `2026-01` ([ADR 0009](docs/adr/0009-periodo-inicial-do-calendario-contabil.md)).
-- **Idempotência:** toda escrita exige o header `Idempotency-Key` (até 100 caracteres). Reenviar a mesma requisição com a mesma chave devolve a resposta gravada, com o header `Idempotent-Replayed: true`, e não lança de novo. A mesma chave com outro corpo ou outra rota é recusada ([ADR 0007](docs/adr/0007-idempotencia-por-chave-na-mesma-transacao.md)).
+- **Idempotência:** toda escrita do ledger exige o header `Idempotency-Key` (até 100 caracteres). Reenviar a mesma requisição com a mesma chave devolve a resposta gravada, com o header `Idempotent-Replayed: true`, e não lança de novo. A mesma chave com outro corpo ou outra rota é recusada. O upload do extrato não usa chave, porque reenviar substitui o extrato da data ([ADR 0007](docs/adr/0007-idempotencia-por-chave-na-mesma-transacao.md)).
+- **Extrato:** CSV em UTF-8 com o cabeçalho `external_reference,date,amount`, a data de todas as linhas igual à do envio e o valor com ponto decimal e até 2 casas (`-40.50`). Uma linha inválida recusa o arquivo inteiro. A resposta traz as 100 primeiras linhas inválidas em `errors` (`[{ "line": 3, "code": "invalid_amount" }]`, contando o cabeçalho como linha 1) e o total em `invalidLineCount`.
 - **Concorrência:** duas operações na mesma conta ao mesmo tempo não sobrescrevem o saldo uma da outra. A perdedora é repetida automaticamente, até 3 tentativas, e só então a API responde `409` ([ADR 0008](docs/adr/0008-concorrencia-otimista-nas-contas-e-bloqueio-no-calendario.md)).
 
 Como uma escrita é processada:
@@ -156,6 +158,7 @@ Os logs da API saem em JSON no console (`docker compose logs api`). O `TraceId` 
 | 404 | `request.route_not_found` | Rota inexistente |
 | 404 | `account.not_found`, `journal_entry.not_found` | Conta ou lançamento inexistente |
 | 405 | `request.method_not_allowed` | Método HTTP que a rota não aceita |
+| 413 | `request.too_large` | Extrato com mais de 5 MB |
 | 415 | `request.unsupported_media_type` | Corpo sem `Content-Type: application/json` |
 | 409 | `concurrency.conflict` | Conflito de concorrência que persistiu depois das 3 tentativas |
 | 422 | `idempotency.key_reuse_mismatch` | Chave já usada com outra requisição |
@@ -180,6 +183,9 @@ Os logs da API saem em JSON no console (`docker compose logs api`). O `TraceId` 
 | 422 | `period.already_closed`, `period.out_of_order`, `period.not_ended` | Fechamento repetido, fora de ordem ou de um mês que não terminou |
 | 422 | `balance.as_of_in_future` | Saldo pedido para uma data futura |
 | 422 | `query.invalid_page`, `query.invalid_page_size` | Página menor que 1 ou além da última possível; tamanho fora de 1 a 200 |
+| 422 | `statement.missing_header` | Extrato sem o cabeçalho `external_reference,date,amount` na primeira linha |
+| 422 | `statement.invalid_lines` | Extrato com linhas inválidas. Cada item de `errors` traz `invalid_field_count`, `invalid_date`, `date_mismatch`, `invalid_amount`, `missing_reference` ou `reference_too_long` |
+| 422 | `statement.invalid_encoding` | Extrato que não está em UTF-8 (por exemplo, salvo em Latin-1) |
 
 Os códigos `entry.unbalanced`, `entry.too_few_postings` e `posting.invalid_side` protegem invariantes do domínio. Os handlers sempre montam lançamentos válidos, então a API não chega a devolvê-los.
 

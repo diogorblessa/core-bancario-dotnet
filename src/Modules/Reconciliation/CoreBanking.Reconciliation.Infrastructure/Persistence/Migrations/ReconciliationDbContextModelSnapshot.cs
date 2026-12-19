@@ -55,6 +55,19 @@ namespace CoreBanking.Reconciliation.Infrastructure.Persistence.Migrations
                     b.ToTable("LedgerItems", "reconciliation");
                 });
 
+            modelBuilder.Entity("CoreBanking.Reconciliation.Domain.Statements.Statement", b =>
+                {
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset>("UploadedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Date");
+
+                    b.ToTable("Statements", "reconciliation");
+                });
+
             modelBuilder.Entity("CoreBanking.Reconciliation.Infrastructure.Inbox.ProcessedMessage", b =>
                 {
                     b.Property<Guid>("MessageId")
@@ -73,6 +86,38 @@ namespace CoreBanking.Reconciliation.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_ProcessedMessages_ProcessedAt");
 
                     b.ToTable("ProcessedMessages", "reconciliation");
+                });
+
+            modelBuilder.Entity("CoreBanking.Reconciliation.Domain.Statements.Statement", b =>
+                {
+                    b.OwnsMany("CoreBanking.Reconciliation.Domain.Statements.StatementLine", "Lines", b1 =>
+                        {
+                            b1.Property<DateOnly>("Date")
+                                .HasColumnType("date")
+                                .HasColumnName("StatementDate");
+
+                            b1.Property<int>("LineNumber")
+                                .HasColumnType("int");
+
+                            b1.Property<decimal>("Amount")
+                                .HasPrecision(19, 2)
+                                .HasColumnType("decimal(19,2)");
+
+                            b1.Property<string>("ExternalReference")
+                                .IsRequired()
+                                .HasMaxLength(100)
+                                .IsUnicode(false)
+                                .HasColumnType("varchar(100)");
+
+                            b1.HasKey("Date", "LineNumber");
+
+                            b1.ToTable("StatementLines", "reconciliation");
+
+                            b1.WithOwner()
+                                .HasForeignKey("Date");
+                        });
+
+                    b.Navigation("Lines");
                 });
 #pragma warning restore 612, 618
         }
