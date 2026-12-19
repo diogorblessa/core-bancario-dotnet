@@ -14,7 +14,7 @@ namespace CoreBanking.Reconciliation.IntegrationTests.Api;
 [Collection(ReconciliationCollection.Name)]
 public sealed class ReconciliationEndpointTests(ReconciliationFixture fixture) : IDisposable
 {
-    private readonly ReconciliationApiFactory _api = new(fixture.Configuration.GetConnectionString("Reconciliation")!);
+    private readonly ReconciliationServiceFactory _api = new(fixture.Configuration.GetConnectionString("Reconciliation")!);
 
     [Fact]
     public async Task GetUnknownDate_Returns404()

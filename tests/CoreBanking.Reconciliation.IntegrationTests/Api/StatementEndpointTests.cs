@@ -19,7 +19,7 @@ public sealed class StatementEndpointTests(ReconciliationFixture fixture) : IDis
 {
     private const string Header = "external_reference,date,amount";
 
-    private readonly ReconciliationApiFactory _api = new(fixture.Configuration.GetConnectionString("Reconciliation")!);
+    private readonly ReconciliationServiceFactory _api = new(fixture.Configuration.GetConnectionString("Reconciliation")!);
 
     [Fact]
     public async Task UploadValidCsv_Returns200AndStoresLines()
@@ -88,7 +88,21 @@ public sealed class StatementEndpointTests(ReconciliationFixture fixture) : IDis
         Assert.Null(await FindStoredAsync(date));
     }
 
-    // The in-memory test server does not limit the body size, so this test runs the API on a real Kestrel.
+    // Form binding throws BadHttpRequestException, which the service answers like any other rejection.
+    [Fact]
+    public async Task UploadWithoutDate_Returns400RequestInvalid()
+    {
+        using var content = new MultipartFormDataContent
+        {
+            { new ByteArrayContent(Utf8($"{Header}\n")), "file", "extrato.csv" },
+        };
+
+        var response = await _api.CreateClient().PostAsync("/statements", content, TestContext.Current.CancellationToken);
+
+        await AssertProblemAsync(response, 400, "request.invalid");
+    }
+
+    // The in-memory test server does not limit the body size, so this test runs the service on a real Kestrel.
     // With "Expect: 100-continue" (curl sends it above 1 MB), Kestrel refuses by Content-Length before the body is sent.
     // Without it, Kestrel closes the connection while the client is still sending, and the client loses the response.
     [Fact]

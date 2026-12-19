@@ -33,11 +33,13 @@ jobs:
       - name: Docker build
         run: docker compose build
 
-      # Same flow as a fresh clone: database, migrator and API. curl retries while the API starts.
+      # Same flow as a fresh clone: database, broker, both migrators, the API and the reconciliation service.
+      # curl retries while each host starts.
       - name: Compose smoke test
         run: |
           docker compose up -d --wait
           curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-connrefused http://localhost:8080/health/ready
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-connrefused http://localhost:8082/health/ready
 
       - name: Compose logs
         if: failure()

@@ -2,6 +2,7 @@
   <Folder Name="/src/" />
   <Folder Name="/src/Hosts/">
     <Project Path="src/Hosts/CoreBanking.Api/CoreBanking.Api.csproj" />
+    <Project Path="src/Hosts/CoreBanking.Reconciliation.Service/CoreBanking.Reconciliation.Service.csproj" />
   </Folder>
   <Folder Name="/src/Modules/" />
   <Folder Name="/src/Modules/Ledger/">

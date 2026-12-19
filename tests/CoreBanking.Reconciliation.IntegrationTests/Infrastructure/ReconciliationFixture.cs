@@ -37,16 +37,12 @@ public sealed class ReconciliationFixture : IAsyncLifetime
     {
         await Task.WhenAll(_sqlServer.StartAsync(), _rabbitMq.StartAsync());
 
-        var connectionString = new SqlConnectionStringBuilder(_sqlServer.GetConnectionString())
-        {
-            InitialCatalog = "CoreBankingTests",
-        }.ConnectionString;
-
+        // One database per service in the same container, as in the compose.
         Configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Ledger"] = connectionString,
-                ["ConnectionStrings:Reconciliation"] = connectionString,
+                ["ConnectionStrings:Ledger"] = Database("CoreBankingTests"),
+                ["ConnectionStrings:Reconciliation"] = Database("CoreBankingReconciliationTests"),
                 ["ConnectionStrings:RabbitMq"] = _rabbitMq.GetConnectionString(),
             })
             .Build();
@@ -61,11 +57,14 @@ public sealed class ReconciliationFixture : IAsyncLifetime
         await using var scope = _services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<ReconciliationDbContext>().Database.MigrateAsync();
 
-        // The end-to-end test runs the whole API, so the ledger's schema lives in the same database.
+        // The end-to-end test also runs the ledger's API, which needs its own database.
         await using var ledger = new ServiceCollection().AddLedgerModule(Configuration).BuildServiceProvider();
         await using var ledgerScope = ledger.CreateAsyncScope();
         await ledgerScope.ServiceProvider.GetRequiredService<LedgerDbContext>().Database.MigrateAsync();
     }
+
+    private string Database(string name) =>
+        new SqlConnectionStringBuilder(_sqlServer.GetConnectionString()) { InitialCatalog = name }.ConnectionString;
 
     public Task<IConnection> ConnectToRabbitMqAsync(CancellationToken ct) =>
         new ConnectionFactory { Uri = new Uri(_rabbitMq.GetConnectionString()) }.CreateConnectionAsync(ct);

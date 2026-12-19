@@ -3,6 +3,13 @@ name: core-bancario
 # Same connection string for the migrator and the API (YAML anchor).
 x-ledger-connection: &ledger-connection "Server=sqlserver,1433;Database=CoreBanking;User Id=sa;Password=${MSSQL_SA_PASSWORD:-CoreBanking_Dev_2026!};TrustServerCertificate=True"
 
+# The reconciliation service owns its own database, in the same SQL Server container. The migrator creates it.
+x-reconciliation-connection: &reconciliation-connection "Server=sqlserver,1433;Database=CoreBankingReconciliation;User Id=sa;Password=${MSSQL_SA_PASSWORD:-CoreBanking_Dev_2026!};TrustServerCertificate=True"
+
+# Both hosts reach the broker with the same URI. The password goes into it: characters such as @ or : would need
+# percent-encoding.
+x-rabbitmq-connection: &rabbitmq-connection "amqp://${RABBITMQ_USER:-corebanking}:${RABBITMQ_PASSWORD:-CoreBanking_Dev_2026}@rabbitmq:5672/"
+
 services:
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2025-latest
@@ -54,19 +61,6 @@ services:
       sqlserver:
         condition: service_healthy
 
-  # Runs once: applies the reconciliation migrations and exits with code 0.
-  reconciliation-migrator:
-    build:
-      context: .
-      dockerfile: src/Hosts/CoreBanking.Api/Dockerfile
-      target: reconciliation-migrator
-    environment:
-      # Same database as the ledger, in its own schema, until the reconciliation gets its own service.
-      ConnectionStrings__Reconciliation: *ledger-connection
-    depends_on:
-      sqlserver:
-        condition: service_healthy
-
   api:
     build:
       context: .
@@ -74,10 +68,8 @@ services:
       target: runtime
     environment:
       ConnectionStrings__Ledger: *ledger-connection
-      ConnectionStrings__Reconciliation: *ledger-connection
-      # No depends_on for rabbitmq: the API starts without the broker; the relay retries every second, the consumer every 5.
-      # The password goes into a URI: characters such as @ or : would need percent-encoding.
-      ConnectionStrings__RabbitMq: "amqp://${RABBITMQ_USER:-corebanking}:${RABBITMQ_PASSWORD:-CoreBanking_Dev_2026}@rabbitmq:5672/"
+      # No depends_on for rabbitmq: the API starts without the broker and the relay retries every second.
+      ConnectionStrings__RabbitMq: *rabbitmq-connection
     ports:
       - "8080:8080"
     depends_on:
@@ -85,6 +77,35 @@ services:
         condition: service_healthy
       ledger-migrator:
         condition: service_completed_successfully
+
+  # Runs once: creates the reconciliation database if needed, applies its migrations and exits with code 0.
+  reconciliation-migrator:
+    build:
+      context: .
+      dockerfile: src/Hosts/CoreBanking.Reconciliation.Service/Dockerfile
+      target: migrator
+    environment:
+      ConnectionStrings__Reconciliation: *reconciliation-connection
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+
+  # Consumes the ledger's events and reconciles them against the uploaded statements. No dependency on the api:
+  # while one is down, the other keeps working and the events wait in the queue.
+  reconciliation:
+    build:
+      context: .
+      dockerfile: src/Hosts/CoreBanking.Reconciliation.Service/Dockerfile
+      target: runtime
+    environment:
+      ConnectionStrings__Reconciliation: *reconciliation-connection
+      # No depends_on for rabbitmq either: the consumer retries the connection every 5 seconds.
+      ConnectionStrings__RabbitMq: *rabbitmq-connection
+    ports:
+      - "8082:8080"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
       reconciliation-migrator:
         condition: service_completed_successfully
 

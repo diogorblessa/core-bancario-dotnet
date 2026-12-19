@@ -58,6 +58,7 @@ docker compose up
 ```
 
 - A API sobe em `http://localhost:8080`. Health check em `http://localhost:8080/health`.
+- O serviço de conciliação sobe em `http://localhost:8082`, com database própria ([ADR 0011](docs/adr/0011-extracao-da-conciliacao-para-servico-proprio.md)). Health check em `http://localhost:8082/health`.
 - O SQL Server fica em `localhost:1433` (usuário `sa`). A senha padrão de desenvolvimento está em [`.env.example`](.env.example). Para trocar, copie o arquivo para `.env`.
 - O RabbitMQ fica em `localhost:5672`, e o painel de gestão em `http://localhost:15672`. Usuário e senha padrão também estão no [`.env.example`](.env.example).
 
@@ -95,8 +96,8 @@ O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.htt
 | `GET /periods/{yyyy-MM}` | Situação de um período | `200` |
 | `GET /accounts/{id}/balance?asOf=yyyy-MM-dd` | Saldo hoje ou numa data passada | `200` com `balance` |
 | `GET /accounts/{id}/entries?page=1&pageSize=50` | Extrato paginado (até 200 por página) | `200` |
-| `POST /statements` | Recebe o extrato do banco de uma data (multipart com `date` e `file`, CSV de até 5 MB) e concilia a data. Reenviar a mesma data substitui o extrato | `200` com a conciliação da data |
-| `GET /reconciliations?date=yyyy-MM-dd` | Conciliação de uma data: `summary` com a contagem dos 4 status (`Matched`, `AmountMismatch`, `MissingInStatement`, `MissingInLedger`) e `items` com cada par | `200` |
+| `POST /statements` (porta 8082) | Recebe o extrato do banco de uma data (multipart com `date` e `file`, CSV de até 5 MB) e concilia a data. Reenviar a mesma data substitui o extrato | `200` com a conciliação da data |
+| `GET /reconciliations?date=yyyy-MM-dd` (porta 8082) | Conciliação de uma data: `summary` com a contagem dos 4 status (`Matched`, `AmountMismatch`, `MissingInStatement`, `MissingInLedger`) e `items` com cada par | `200` |
 
 - **Data contábil:** depósito, saque e transferência aceitam `bookingDate`. Sem ele, vale a data de hoje no fuso de São Paulo. A data pode ser retroativa desde que o período esteja aberto ([ADR 0005](docs/adr/0005-data-contabil-com-fechamento-mensal.md)). O calendário começa em `2026-01` ([ADR 0009](docs/adr/0009-periodo-inicial-do-calendario-contabil.md)).
 - **Idempotência:** toda escrita do ledger exige o header `Idempotency-Key` (até 100 caracteres). Reenviar a mesma requisição com a mesma chave devolve a resposta gravada, com o header `Idempotent-Replayed: true`, e não lança de novo. A mesma chave com outro corpo ou outra rota é recusada. O upload do extrato não usa chave, porque reenviar substitui o extrato da data ([ADR 0007](docs/adr/0007-idempotencia-por-chave-na-mesma-transacao.md)).
@@ -237,6 +238,7 @@ Arquivos de raiz que valem para toda a solution:
 - [0008 — Concorrência otimista nas contas e bloqueio no calendário contábil](docs/adr/0008-concorrencia-otimista-nas-contas-e-bloqueio-no-calendario.md)
 - [0009 — Período inicial do calendário contábil](docs/adr/0009-periodo-inicial-do-calendario-contabil.md)
 - [0010 — Mensageria com RabbitMQ.Client e entrega pelo menos uma vez](docs/adr/0010-mensageria-com-rabbitmq-client.md)
+- [0011 — Extração da conciliação para um serviço próprio](docs/adr/0011-extracao-da-conciliacao-para-servico-proprio.md)
 
 ## Auditoria técnica
 

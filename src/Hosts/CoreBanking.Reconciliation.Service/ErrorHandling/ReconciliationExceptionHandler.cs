@@ -7,7 +7,7 @@ using CoreBanking.Reconciliation.Domain;
 
 using Microsoft.AspNetCore.Diagnostics;
 
-namespace CoreBanking.Api.ErrorHandling;
+namespace CoreBanking.Reconciliation.Service.ErrorHandling;
 
 // Turns the reconciliation's exceptions into ProblemDetails with a stable "code", like LedgerExceptionHandler.
 internal sealed partial class ReconciliationExceptionHandler(
@@ -32,6 +32,10 @@ internal sealed partial class ReconciliationExceptionHandler(
                 StatusCodes.Status404NotFound,
                 $"{JsonNamingPolicy.SnakeCaseLower.ConvertName(notFound.Resource)}.not_found",
                 notFound.Message),
+
+            // A missing or unreadable form field, such as a date that does not parse. Inside the API, the ledger's
+            // handler answered these; now this service is the only handler.
+            BadHttpRequestException badRequest => (badRequest.StatusCode, "request.invalid", badRequest.Message),
             _ => null,
         };
 

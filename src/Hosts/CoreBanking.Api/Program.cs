@@ -5,7 +5,6 @@ using CoreBanking.Api.ErrorHandling;
 using CoreBanking.Api.Json;
 using CoreBanking.Ledger.Infrastructure;
 using CoreBanking.Ledger.Infrastructure.Persistence;
-using CoreBanking.Reconciliation.Infrastructure;
 
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
@@ -15,7 +14,6 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddHealthChecks().AddDbContextCheck<LedgerDbContext>(tags: ["ready"]);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddLedgerModule(builder.Configuration);
-builder.Services.AddReconciliationModule(builder.Configuration);
 builder.Services.AddSingleton<HandlerRunner>();
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
 {
@@ -26,9 +24,6 @@ builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = 
         StatusCodes.Status404NotFound => "request.route_not_found",
         StatusCodes.Status405MethodNotAllowed => "request.method_not_allowed",
         StatusCodes.Status415UnsupportedMediaType => "request.unsupported_media_type",
-
-        // A form above the endpoint's size limit: the form reader sets 413 without throwing.
-        StatusCodes.Status413PayloadTooLarge => "request.too_large",
         _ => null,
     };
 
@@ -38,7 +33,6 @@ builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = 
     }
 });
 builder.Services.AddExceptionHandler<LedgerExceptionHandler>();
-builder.Services.AddExceptionHandler<ReconciliationExceptionHandler>();
 
 // A body or parameter the API cannot read throws BadHttpRequestException in every environment (by default only in
 // Development), so LedgerExceptionHandler answers it with the same ProblemDetails as any other error.
@@ -72,6 +66,5 @@ app.Use((context, next) =>
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 app.MapLedgerEndpoints();
-app.MapReconciliationEndpoints();
 
 app.Run();
