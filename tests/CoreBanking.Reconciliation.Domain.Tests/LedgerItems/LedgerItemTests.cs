@@ -58,4 +58,13 @@ public class LedgerItemTests
         Assert.Equal(RecordedAt, item.RecordedAt);
         Assert.Equal(-50.25m, item.Amount);
     }
+
+    // The statement parser trims every field, so an untrimmed ledger reference would never match its line.
+    [Fact]
+    public void Create_WithSpacesAroundReference_TrimsIt()
+    {
+        var item = LedgerItem.Create(Guid.NewGuid(), "  PIX-1 ", BookingDate, RecordedAt, 10m);
+
+        Assert.Equal("PIX-1", item.ExternalReference);
+    }
 }

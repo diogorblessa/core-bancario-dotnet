@@ -33,6 +33,10 @@ public sealed class LedgerItem
                 "Ledger item external reference is required.");
         }
 
+        // The statement parser trims every field. The ledger keeps the reference as it was sent, so the item trims it
+        // too, or "PIX-1 " would never match the line "PIX-1".
+        externalReference = externalReference.Trim();
+
         if (externalReference.Length > MaxExternalReferenceLength)
         {
             throw new ReconciliationException(
