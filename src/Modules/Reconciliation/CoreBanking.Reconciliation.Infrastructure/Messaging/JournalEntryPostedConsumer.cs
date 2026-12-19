@@ -31,6 +31,14 @@ public sealed partial class JournalEntryPostedConsumer(
     // Enough to tell the cause in the management UI without copying a whole stack trace into every header.
     private const int LastErrorMaxLength = 500;
 
+    // Strict reading: a constructor parameter missing from the body, or null where the contract does not allow it, is a
+    // JsonException. Without this, "{}" deserializes into an event with null lines and the date 0001-01-01.
+    private static readonly JsonSerializerOptions EventJson = new(JsonSerializerOptions.Web)
+    {
+        RespectRequiredConstructorParameters = true,
+        RespectNullableAnnotations = true,
+    };
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // The API starts even when the broker is down: the consumer tries again every 5 seconds.
@@ -157,7 +165,7 @@ public sealed partial class JournalEntryPostedConsumer(
 
         try
         {
-            posted = JsonSerializer.Deserialize<JournalEntryPosted>(delivery.Body.Span, JsonSerializerOptions.Web);
+            posted = JsonSerializer.Deserialize<JournalEntryPosted>(delivery.Body.Span, EventJson);
         }
         catch (JsonException ex)
         {
@@ -165,8 +173,42 @@ public sealed partial class JournalEntryPostedConsumer(
             return false;
         }
 
-        reason = posted is null ? "Message body is null." : string.Empty;
-        return posted is not null;
+        if (posted is null)
+        {
+            reason = "Message body is null.";
+            return false;
+        }
+
+        if (InvalidContent(posted) is { } invalid)
+        {
+            reason = invalid;
+            posted = null;
+            return false;
+        }
+
+        reason = string.Empty;
+        return true;
+    }
+
+    // What the JSON reader cannot check: values that parse but break the contract (see PostedLine).
+    private static string? InvalidContent(JournalEntryPosted posted)
+    {
+        if (posted.JournalEntryId == Guid.Empty)
+        {
+            return "Event has no JournalEntryId.";
+        }
+
+        if (posted.Lines.Count == 0 || posted.Lines.Any(line => line is null))
+        {
+            return "Event has no lines, or a null line.";
+        }
+
+        if (posted.Lines.Any(line => line.Side is not ("Debit" or "Credit") || line.Amount <= 0m))
+        {
+            return "Event has a line with an unknown side or a non-positive amount.";
+        }
+
+        return null;
     }
 
     // Our own header, set when the message is republished. Missing, or of a type we never write, means none yet.
