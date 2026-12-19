@@ -1,5 +1,6 @@
 using System.Text;
 
+using CoreBanking.Reconciliation.Application.Reconciliations;
 using CoreBanking.Reconciliation.Application.Statements;
 using CoreBanking.Reconciliation.Infrastructure.Persistence;
 
@@ -26,23 +27,35 @@ public static class ReconciliationEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(MaxStatementSize))
             .DisableAntiforgery();
 
+        app.MapGet("/reconciliations", GetReconciliationAsync);
+
         return app;
     }
 
-    private static async Task<Accepted> UploadStatementAsync(
+    // Answers with the reconciliation of the date, so the bank sees the result of its upload right away.
+    private static async Task<Ok<ReconciliationView>> UploadStatementAsync(
         [FromForm] DateOnly date,
         IFormFile file,
         ReconciliationDbContext db,
         IngestStatementHandler handler,
+        GetReconciliationHandler reconciliation,
         CancellationToken ct)
     {
-        // Replacing deletes the old lines before saving the new ones: both happen in this transaction, or neither.
+        // Replacing the statement and its results deletes rows before saving new ones, and the lock of the date lasts
+        // until the commit: all of it happens in this transaction, or none of it.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
 
         using var csv = new StreamReader(file.OpenReadStream(), StrictUtf8, detectEncodingFromByteOrderMarks: false);
         await handler.HandleAsync(new IngestStatementCommand(date, csv), ct);
+        var view = await reconciliation.HandleAsync(date, ct);
         await transaction.CommitAsync(ct);
 
-        return TypedResults.Accepted((string?)null);
+        return TypedResults.Ok(view);
     }
+
+    private static async Task<Ok<ReconciliationView>> GetReconciliationAsync(
+        [FromQuery] DateOnly date,
+        GetReconciliationHandler handler,
+        CancellationToken ct) =>
+        TypedResults.Ok(await handler.HandleAsync(date, ct));
 }

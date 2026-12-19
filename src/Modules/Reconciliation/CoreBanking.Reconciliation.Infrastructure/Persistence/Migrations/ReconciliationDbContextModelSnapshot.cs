@@ -55,6 +55,42 @@ namespace CoreBanking.Reconciliation.Infrastructure.Persistence.Migrations
                     b.ToTable("LedgerItems", "reconciliation");
                 });
 
+            modelBuilder.Entity("CoreBanking.Reconciliation.Domain.Matching.ReconciliationResult", b =>
+                {
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ExternalReference")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<Guid?>("JournalEntryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal?>("LedgerAmount")
+                        .HasPrecision(19, 2)
+                        .HasColumnType("decimal(19,2)");
+
+                    b.Property<decimal?>("StatementAmount")
+                        .HasPrecision(19, 2)
+                        .HasColumnType("decimal(19,2)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.HasKey("Date", "Position");
+
+                    b.ToTable("ReconciliationResults", "reconciliation");
+                });
+
             modelBuilder.Entity("CoreBanking.Reconciliation.Domain.Statements.Statement", b =>
                 {
                     b.Property<DateOnly>("Date")

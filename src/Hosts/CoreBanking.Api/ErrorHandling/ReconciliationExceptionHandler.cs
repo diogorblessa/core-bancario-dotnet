@@ -1,5 +1,7 @@
 using System.Text;
+using System.Text.Json;
 
+using CoreBanking.Reconciliation.Application.Abstractions;
 using CoreBanking.Reconciliation.Application.Statements;
 using CoreBanking.Reconciliation.Domain;
 
@@ -13,13 +15,23 @@ internal sealed partial class ReconciliationExceptionHandler(
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken ct)
     {
-        (string Code, string Detail)? mapped = exception switch
+        (int Status, string Code, string Detail)? mapped = exception switch
         {
-            StatementRejectedException rejected => (rejected.Code, rejected.Message),
-            ReconciliationException reconciliation => (reconciliation.Code, reconciliation.Message),
+            StatementRejectedException rejected => (StatusCodes.Status422UnprocessableEntity, rejected.Code, rejected.Message),
+            ReconciliationException reconciliation =>
+                (StatusCodes.Status422UnprocessableEntity, reconciliation.Code, reconciliation.Message),
 
             // Thrown while the parser reads the file, by the strict UTF-8 decoder of the upload endpoint.
-            DecoderFallbackException => ("statement.invalid_encoding", "The statement file must be encoded as UTF-8."),
+            DecoderFallbackException => (
+                StatusCodes.Status422UnprocessableEntity,
+                "statement.invalid_encoding",
+                "The statement file must be encoded as UTF-8."),
+
+            // "Statement" becomes "statement.not_found", like the ledger's NotFoundException.
+            NotFoundException notFound => (
+                StatusCodes.Status404NotFound,
+                $"{JsonNamingPolicy.SnakeCaseLower.ConvertName(notFound.Resource)}.not_found",
+                notFound.Message),
             _ => null,
         };
 
@@ -28,7 +40,7 @@ internal sealed partial class ReconciliationExceptionHandler(
             return false;
         }
 
-        LogRejected(logger, error.Code);
+        LogRejected(logger, error.Status, error.Code);
 
         var context = new ProblemDetailsContext
         {
@@ -36,7 +48,7 @@ internal sealed partial class ReconciliationExceptionHandler(
             Exception = exception,
             ProblemDetails =
             {
-                Status = StatusCodes.Status422UnprocessableEntity,
+                Status = error.Status,
                 Detail = error.Detail,
                 Extensions = { ["code"] = error.Code },
             },
@@ -49,11 +61,11 @@ internal sealed partial class ReconciliationExceptionHandler(
             context.ProblemDetails.Extensions["invalidLineCount"] = invalid.InvalidLineCount;
         }
 
-        httpContext.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
+        httpContext.Response.StatusCode = error.Status;
 
         return await problemDetails.TryWriteAsync(context);
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Request rejected with 422 {ErrorCode}")]
-    private static partial void LogRejected(ILogger logger, string errorCode);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Request rejected with {StatusCode} {ErrorCode}")]
+    private static partial void LogRejected(ILogger logger, int statusCode, string errorCode);
 }
