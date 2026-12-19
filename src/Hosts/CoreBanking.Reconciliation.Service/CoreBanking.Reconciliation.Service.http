@@ -1,0 +1,144 @@
+# Fluxo de exemplo da conciliação (fase 2).
+#
+# Feito para a extensão REST Client do VS Code. Suba o ambiente com `docker compose up`
+# e envie as requisições na ordem, de cima para baixo.
+#
+# Os depósitos vão para a API do ledger (porta 8080). O ledger publica cada um no
+# RabbitMQ, e o serviço de conciliação (porta 8082) o consome em cerca de 1 segundo.
+# O extrato enviado depois traz um item de cada status:
+#   CONC-0001 100,00 nos dois lados       → Matched
+#   CONC-0002 200,00 no ledger, 201,00    → AmountMismatch
+#   CONC-0003 só no ledger                → MissingInStatement
+#   EXTRA-0001 só no extrato              → MissingInLedger
+#
+# Tudo acontece na data contábil fixa 2026-11-20, com Idempotency-Key fixo: o arquivo
+# pode ser executado de novo sem lançar de novo, e reenviar o extrato substitui o
+# anterior da mesma data.
+
+@ledgerUrl = http://localhost:8080
+@baseUrl = http://localhost:8082
+@date = 2026-11-20
+
+### Prontidão: o serviço responde e alcança a database dele
+GET {{baseUrl}}/health/ready
+
+### Cadastra a Carla, dona dos depósitos
+# @name carla
+POST {{ledgerUrl}}/customers
+Content-Type: application/json
+Idempotency-Key: conciliacao-cadastro-carla
+
+{
+  "name": "Carla Mendes",
+  "document": "316.482.905-15"
+}
+
+### Depósito CONC-0001: 100,00
+POST {{ledgerUrl}}/deposits
+Content-Type: application/json
+Idempotency-Key: conciliacao-deposito-1
+
+{
+  "accountId": "{{carla.response.body.accountId}}",
+  "amount": 100.00,
+  "bookingDate": "{{date}}",
+  "externalReference": "CONC-0001",
+  "description": "Depósito para a conciliação"
+}
+
+### Depósito CONC-0002: 200,00
+POST {{ledgerUrl}}/deposits
+Content-Type: application/json
+Idempotency-Key: conciliacao-deposito-2
+
+{
+  "accountId": "{{carla.response.body.accountId}}",
+  "amount": 200.00,
+  "bookingDate": "{{date}}",
+  "externalReference": "CONC-0002",
+  "description": "Depósito para a conciliação"
+}
+
+### Depósito CONC-0003: 300,00
+POST {{ledgerUrl}}/deposits
+Content-Type: application/json
+Idempotency-Key: conciliacao-deposito-3
+
+{
+  "accountId": "{{carla.response.body.accountId}}",
+  "amount": 300.00,
+  "bookingDate": "{{date}}",
+  "externalReference": "CONC-0003",
+  "description": "Depósito para a conciliação"
+}
+
+### Lançamentos do dia na conta de liquidação (1.1.2): a fonte do gerador de extrato
+GET {{ledgerUrl}}/accounts/by-code/1.1.2/entries?date={{date}}
+
+### Erro: conciliação de uma data sem extrato → 404 statement.not_found
+GET {{baseUrl}}/reconciliations?date=2026-11-21
+
+### Envia o extrato da data. A resposta já traz a conciliação, com os 4 status.
+POST {{baseUrl}}/statements
+Content-Type: multipart/form-data; boundary=ExtratoBoundary
+
+--ExtratoBoundary
+Content-Disposition: form-data; name="date"
+
+{{date}}
+--ExtratoBoundary
+Content-Disposition: form-data; name="file"; filename="extrato.csv"
+Content-Type: text/csv
+
+external_reference,date,amount
+CONC-0001,2026-11-20,100.00
+CONC-0002,2026-11-20,201.00
+EXTRA-0001,2026-11-20,50.00
+--ExtratoBoundary--
+
+### Consulta a conciliação da data: summary com a contagem e items com cada par
+GET {{baseUrl}}/reconciliations?date={{date}}
+
+### Erro: linhas inválidas → 422 statement.invalid_lines, com errors e invalidLineCount
+# O extrato da data continua o anterior: um arquivo recusado não substitui nada.
+POST {{baseUrl}}/statements
+Content-Type: multipart/form-data; boundary=ExtratoBoundary
+
+--ExtratoBoundary
+Content-Disposition: form-data; name="date"
+
+{{date}}
+--ExtratoBoundary
+Content-Disposition: form-data; name="file"; filename="extrato.csv"
+Content-Type: text/csv
+
+external_reference,date,amount
+CONC-0001,2026-11-20,1234.567
+CONC-0002,2026-11-21,200.00
+--ExtratoBoundary--
+
+### Erro: arquivo sem cabeçalho → 422 statement.missing_header
+POST {{baseUrl}}/statements
+Content-Type: multipart/form-data; boundary=ExtratoBoundary
+
+--ExtratoBoundary
+Content-Disposition: form-data; name="date"
+
+{{date}}
+--ExtratoBoundary
+Content-Disposition: form-data; name="file"; filename="extrato.csv"
+Content-Type: text/csv
+
+CONC-0001,2026-11-20,100.00
+--ExtratoBoundary--
+
+### Erro: envio sem o campo date → 400 request.invalid
+POST {{baseUrl}}/statements
+Content-Type: multipart/form-data; boundary=ExtratoBoundary
+
+--ExtratoBoundary
+Content-Disposition: form-data; name="file"; filename="extrato.csv"
+Content-Type: text/csv
+
+external_reference,date,amount
+--ExtratoBoundary--
