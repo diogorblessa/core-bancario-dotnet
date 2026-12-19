@@ -11,6 +11,9 @@ internal sealed class EfStatementRepository(ReconciliationDbContext db) : IState
     public Task<Statement?> GetAsync(DateOnly date, CancellationToken ct) =>
         db.Statements.SingleOrDefaultAsync(s => s.Date == date, ct);
 
+    public Task<DateTimeOffset?> GetUploadedAtAsync(DateOnly date, CancellationToken ct) =>
+        db.Statements.Where(s => s.Date == date).Select(s => (DateTimeOffset?)s.UploadedAt).SingleOrDefaultAsync(ct);
+
     // Built from a projection, without tracking: it is only read, and the lines of the other references are never
     // loaded.
     public async Task<Statement?> GetForReferenceAsync(DateOnly date, string reference, CancellationToken ct)

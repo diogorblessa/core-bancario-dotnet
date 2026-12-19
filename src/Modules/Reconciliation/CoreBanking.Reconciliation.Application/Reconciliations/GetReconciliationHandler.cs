@@ -11,7 +11,8 @@ public sealed class GetReconciliationHandler(IStatementRepository statements, IR
     {
         Paging.EnsureValid(page, pageSize);
 
-        var statement = await statements.GetAsync(date, ct)
+        // Only the upload time: loading the statement would read all of its lines, up to 50,000, for one value.
+        var uploadedAt = await statements.GetUploadedAtAsync(date, ct)
             ?? throw new NotFoundException("Statement", date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
 
         // Counted in the database over the whole date, so the summary does not depend on the page.
@@ -22,6 +23,6 @@ public sealed class GetReconciliationHandler(IStatementRepository statements, IR
         var summary = Enum.GetValues<ReconciliationStatus>()
             .ToDictionary(status => status, status => counts.GetValueOrDefault(status));
 
-        return new ReconciliationView(date, statement.UploadedAt, summary, summary.Values.Sum(), page, pageSize, items);
+        return new ReconciliationView(date, uploadedAt, summary, summary.Values.Sum(), page, pageSize, items);
     }
 }

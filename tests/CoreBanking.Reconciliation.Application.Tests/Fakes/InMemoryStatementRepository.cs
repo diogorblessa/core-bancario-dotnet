@@ -10,6 +10,9 @@ public sealed class InMemoryStatementRepository : IStatementRepository
     public Task<Statement?> GetAsync(DateOnly date, CancellationToken ct) =>
         Task.FromResult(_statements.GetValueOrDefault(date));
 
+    public Task<DateTimeOffset?> GetUploadedAtAsync(DateOnly date, CancellationToken ct) =>
+        Task.FromResult(_statements.GetValueOrDefault(date)?.UploadedAt);
+
     public Task<Statement?> GetForReferenceAsync(DateOnly date, string reference, CancellationToken ct) =>
         Task.FromResult(_statements.GetValueOrDefault(date) is { } statement
             ? Statement.Create(
