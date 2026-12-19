@@ -95,7 +95,8 @@ O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.htt
 | `GET /periods/{yyyy-MM}` | Situação de um período | `200` |
 | `GET /accounts/{id}/balance?asOf=yyyy-MM-dd` | Saldo hoje ou numa data passada | `200` com `balance` |
 | `GET /accounts/{id}/entries?page=1&pageSize=50` | Extrato paginado (até 200 por página) | `200` |
-| `POST /statements` | Recebe o extrato do banco de uma data (multipart com `date` e `file`, CSV de até 5 MB). Reenviar a mesma data substitui o extrato | `202` |
+| `POST /statements` | Recebe o extrato do banco de uma data (multipart com `date` e `file`, CSV de até 5 MB) e concilia a data. Reenviar a mesma data substitui o extrato | `200` com a conciliação da data |
+| `GET /reconciliations?date=yyyy-MM-dd` | Conciliação de uma data: `summary` com a contagem dos 4 status (`Matched`, `AmountMismatch`, `MissingInStatement`, `MissingInLedger`) e `items` com cada par | `200` |
 
 - **Data contábil:** depósito, saque e transferência aceitam `bookingDate`. Sem ele, vale a data de hoje no fuso de São Paulo. A data pode ser retroativa desde que o período esteja aberto ([ADR 0005](docs/adr/0005-data-contabil-com-fechamento-mensal.md)). O calendário começa em `2026-01` ([ADR 0009](docs/adr/0009-periodo-inicial-do-calendario-contabil.md)).
 - **Idempotência:** toda escrita do ledger exige o header `Idempotency-Key` (até 100 caracteres). Reenviar a mesma requisição com a mesma chave devolve a resposta gravada, com o header `Idempotent-Replayed: true`, e não lança de novo. A mesma chave com outro corpo ou outra rota é recusada. O upload do extrato não usa chave, porque reenviar substitui o extrato da data ([ADR 0007](docs/adr/0007-idempotencia-por-chave-na-mesma-transacao.md)).
@@ -157,6 +158,7 @@ Os logs da API saem em JSON no console (`docker compose logs api`). O `TraceId` 
 | 400 | `request.invalid` | JSON malformado, data inválida ou número fora do intervalo do tipo |
 | 404 | `request.route_not_found` | Rota inexistente |
 | 404 | `account.not_found`, `journal_entry.not_found` | Conta ou lançamento inexistente |
+| 404 | `statement.not_found` | Conciliação de uma data sem extrato enviado |
 | 405 | `request.method_not_allowed` | Método HTTP que a rota não aceita |
 | 413 | `request.too_large` | Extrato com mais de 5 MB |
 | 415 | `request.unsupported_media_type` | Corpo sem `Content-Type: application/json` |
