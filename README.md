@@ -181,8 +181,8 @@ flowchart LR
 
 - **Do ledger ao broker:** o lançamento e a mensagem do outbox são gravados no mesmo commit. O `OutboxRelay` publica as pendentes a cada segundo e só marca cada uma depois da confirmação do broker. A entrega é pelo menos uma vez.
 - **Do broker à conciliação:** o consumidor grava o `MessageId` no inbox (`ProcessedMessages`) e o item do ledger no mesmo commit, e só então confirma a mensagem. Uma cópia repetida bate na chave primária do inbox e é descartada, então cada evento tem efeito uma vez só.
-- **Falhas:** uma falha transitória (o banco fora do ar, por exemplo) volta depois de 5 s pela fila de retry, até 3 tentativas. Uma mensagem ilegível ou recusada por regra de negócio vai direto para a DLQ, onde espera por uma pessoa.
-- **Casamento:** dentro de cada par (referência, data), as linhas do extrato e os itens do ledger são pareados pelo valor exato. O que sobra vira divergência. A conciliação da data é recalculada a cada extrato enviado e a cada item novo do ledger.
+- **Falhas:** uma falha transitória (o banco fora do ar, por exemplo) volta depois de 5 s pela fila de retry, até 3 tentativas. Uma mensagem ilegível, incompleta (sem `bookingDate`, sem linhas, com valor zero) ou recusada por regra de negócio vai direto para a DLQ, onde espera por uma pessoa. Se o broker encerrar a assinatura (a fila foi apagada, por exemplo), o consumidor se conecta de novo em 5 s e declara a fila outra vez.
+- **Casamento:** dentro de cada par (referência, data), as linhas do extrato e os itens do ledger são pareados pelo valor exato. O que sobra vira divergência. A referência é comparada caractere a caractere (`PIX-1` e `pix-1` são diferentes), depois de tirar os espaços das pontas dos dois lados. Um extrato enviado recalcula a data inteira; um item novo do ledger recalcula só a referência dele.
 
 | Status | Quando |
 |---|---|
@@ -193,10 +193,10 @@ flowchart LR
 
 | Método e rota (porta 8082) | O que faz | Sucesso |
 |---|---|---|
-| `POST /statements` | Recebe o extrato de uma data (multipart com `date` e `file`, CSV de até 5 MB) e concilia a data. Reenviar a mesma data substitui o extrato | `200` com a conciliação da data |
-| `GET /reconciliations?date=yyyy-MM-dd` | Conciliação de uma data: `summary` com a contagem de cada status e `items` com cada par | `200` |
+| `POST /statements` | Recebe o extrato de uma data (multipart com `date` e `file`, CSV de até 5 MB e 50.000 linhas) e concilia a data. Reenviar a mesma data substitui o extrato | `200` com a conciliação da data (primeira página) |
+| `GET /reconciliations?date=yyyy-MM-dd&page=1&pageSize=50` | Conciliação de uma data: `summary` com a contagem de cada status e `totalItems` contam a data inteira; `items` traz só a página pedida (até 200 por página) | `200` |
 
-- **Extrato:** CSV em UTF-8 com o cabeçalho `external_reference,date,amount`, a data de todas as linhas igual à do envio e o valor com ponto decimal e até 2 casas (`-40.50`). Uma linha inválida recusa o arquivo inteiro, e o extrato anterior da data continua valendo. A resposta traz as 100 primeiras linhas inválidas em `errors` (`[{ "line": 3, "code": "invalid_amount" }]`, contando o cabeçalho como linha 1) e o total em `invalidLineCount`.
+- **Extrato:** CSV em UTF-8 com o cabeçalho `external_reference,date,amount`, a data de todas as linhas igual à do envio e o valor com ponto decimal e até 2 casas (`-40.50`). Uma linha inválida recusa o arquivo inteiro, e o extrato anterior da data continua valendo. Um arquivo só com o cabeçalho é um extrato vazio: substitui o anterior, e todo item do ledger da data vira `MissingInStatement`. O CSV não tem aspas, então uma referência com vírgula não cabe no extrato e o item dela fica sempre `MissingInStatement`. A resposta traz as 100 primeiras linhas inválidas em `errors` (`[{ "line": 3, "code": "invalid_amount" }]`, contando o cabeçalho como linha 1) e o total em `invalidLineCount`.
 - **Sem `Idempotency-Key`:** reenviar o extrato de uma data substitui o anterior, então repetir o envio já é seguro.
 
 ### Roteiro: os 4 status
@@ -269,6 +269,7 @@ Também vão para a DLQ, sem retry, os eventos recusados por regra de negócio: 
 | 422 | `statement.missing_header` | Extrato sem o cabeçalho `external_reference,date,amount` na primeira linha |
 | 422 | `statement.invalid_lines` | Extrato com linhas inválidas. Cada item de `errors` traz `invalid_field_count`, `invalid_date`, `date_mismatch`, `invalid_amount`, `missing_reference` ou `reference_too_long` |
 | 422 | `statement.invalid_encoding` | Extrato que não está em UTF-8 (por exemplo, salvo em Latin-1) |
+| 422 | `statement.too_many_lines` | Extrato com mais de 50.000 linhas |
 
 Os códigos `entry.unbalanced`, `entry.too_few_postings` e `posting.invalid_side` protegem invariantes do domínio. Os handlers sempre montam lançamentos válidos, então a API não chega a devolvê-los.
 
@@ -277,7 +278,7 @@ Os códigos `entry.unbalanced`, `entry.too_few_postings` e `posting.invalid_side
 - **Saldo histórico com lançamento retroativo:** a regra "a conta de cliente não fica negativa" é conferida contra o saldo atual, não em cada data desde a data contábil. Exemplo: um depósito de 100,00 hoje seguido de um saque de 100,00 com data de dez dias atrás é aceito. O saldo atual fica zero, mas o saldo consultado com `asOf` entre as duas datas aparece negativo. Conferir cada data exigiria recalcular o histórico com bloqueio a cada lançamento retroativo.
 - **Um relay por instância da API:** duas instâncias publicariam as mesmas mensagens. O inbox da conciliação absorve as cópias, mas o tráfego dobra ([ADR 0010](docs/adr/0010-mensageria-com-rabbitmq-client.md)).
 - **RabbitMQ de um nó só, com filas `classic` e um usuário para os dois serviços.** O que mudaria em produção está no ADR 0010.
-- As dívidas técnicas estão listadas na [auditoria da fase 1](docs/auditoria/2026-12-07-auditoria-fase-1.md). A fase 2 resolveu o DEBT-003 (outbox pronto para o relay), o DEBT-004 (índices de leitura) e o DEBT-006 (retenção da idempotência).
+- As dívidas técnicas estão listadas nas auditorias da [fase 1](docs/auditoria/2026-12-07-auditoria-fase-1.md) e da [fase 2](docs/auditoria/2026-12-19-auditoria-fase-2.md). A fase 2 resolveu o DEBT-003 (outbox pronto para o relay), o DEBT-004 (índices de leitura) e o DEBT-006 (retenção da idempotência), e a correção da auditoria dela resolveu o DEBT-011 (custo da conciliação por volume) e o DEBT-012 (testes de arquitetura dos hosts).
 
 ## Estrutura
 
@@ -338,6 +339,7 @@ Arquivos de raiz que valem para toda a solution:
 ## Auditoria técnica
 
 - [Auditoria da fase 1](docs/auditoria/2026-12-07-auditoria-fase-1.md): integridade financeira, concorrência, idempotência, segurança e dívida técnica. Cada achado tem evidência reproduzida ou citação de código. Os 7 bugs foram corrigidos, cada um com um teste que falhava antes da correção.
+- [Auditoria da fase 2](docs/auditoria/2026-12-19-auditoria-fase-2.md): garantias de entrega entre o ledger e a conciliação, extração do serviço, regras de casamento e upload do extrato. Os 4 bugs e as 2 dívidas foram corrigidos, e os cenários de falha que não tinham teste ganharam um, menos o de dois relays, que é decisão documentada.
 
 ## Como o projeto é desenvolvido
 
