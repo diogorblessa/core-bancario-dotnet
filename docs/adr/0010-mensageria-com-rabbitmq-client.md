@@ -81,4 +81,16 @@ Este ADR cobre o lado de quem publica, o consumo idempotente da conciliação e 
 - Uma cópia que chegue mais de 30 dias depois da original seria processada de novo. O relay e o broker reentregam em segundos ou minutos, então a janela cobre qualquer reentrega real.
 - Uma falha transitória que dura mais que as 3 tentativas (cerca de 10 s mais o tempo de cada tentativa) leva a mensagem para a DLQ. Ela não se perde, mas exige alguém para reprocessar. Cada mensagem na DLQ gera um log `Error`.
 - O plugin de shovel, usado para mover mensagens da DLQ, não vem ativo na imagem do compose. Ele é ativado à mão no container (`rabbitmq-plugins enable rabbitmq_shovel rabbitmq_shovel_management`).
-- A conciliação lê o mesmo `CoreBanking` do ledger, no schema `reconciliation`, com migrations e migrator próprios. A connection string já é dela (`ConnectionStrings:Reconciliation`), então a separação dos bancos muda só a configuração.
+- A conciliação lê o mesmo `CoreBanking` do ledger, no schema `reconciliation`, com migrations e migrator próprios. A connection string já é dela (`ConnectionStrings:Reconciliation`), então a separação dos bancos muda só a configuração. Na extração para serviço próprio, a conciliação passou a ter a database `CoreBankingReconciliation` ([ADR 0011](0011-extracao-da-conciliacao-para-servico-proprio.md)).
+
+## O que mudaria em produção (2026-12-19)
+
+O compose roda um nó só, com um usuário e a topologia declarada pelo código. Em produção, mudaria:
+
+- **Quorum queues num cluster de 3 nós:** as filas `classic` vivem num nó só. A quorum queue é replicada por Raft e só confirma a mensagem depois que a maioria dos nós a gravou. A troca é na declaração (`x-queue-type: quorum`), e uma fila existente não muda de tipo: é preciso criar outra e migrar. O `x-delivery-limit` da quorum queue também manda para a DLQ uma mensagem que volta à fila vezes demais, uma segunda proteção contra mensagem venenosa.
+- **Policies em vez de argumentos:** TTL, DLX e tipo de fila definidos por policies, aplicadas pelo padrão do nome da fila. Mudam sem redeclarar a fila e sem `PRECONDITION_FAILED`. A topologia vai para o repositório como o JSON de `rabbitmqctl export_definitions`, só com exchanges, filas, bindings e policies (a seção de usuários traz o hash das senhas), carregado na subida com `load_definitions`.
+- **Segurança:** TLS (`amqps://`, porta 5671). Um usuário por serviço, com permissão mínima no vhost: o ledger só publica em `ledger.events`, a conciliação só lê e escreve nas próprias filas. Senhas no AWS Secrets Manager, e o painel fora da internet.
+- **Monitoramento:** plugin `rabbitmq_prometheus` com Grafana. As primeiras métricas são a profundidade de cada fila, as mensagens sem ack, a taxa de publish contra a de ack e os consumidores conectados. Os alarmes de memória e de disco bloqueiam todos os produtores: o relay para e o outbox acumula. O limite de disco padrão (50 MB livres) é baixo demais para produção.
+- **Alertas:** DLQ com qualquer mensagem, fila crescendo sem parar, fila sem consumidor e alarme de memória ou disco ativo.
+- **Plugin de shovel na imagem:** ativado no build ou na configuração do broker, não à mão no container.
+- **Broker gerenciado:** Amazon MQ for RabbitMQ (ou CloudAMQP) entrega o cluster, as atualizações e os backups. Em troca, alguns plugins e ajustes finos ficam fora do alcance.

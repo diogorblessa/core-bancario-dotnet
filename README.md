@@ -17,6 +17,7 @@ flowchart LR
     R[Reconciliation.Service<br/>fase 2]
     W[RegulatoryReporting.Worker<br/>fase 3]
     DB[(SQL Server<br/>schemas por módulo)]
+    DBR[(SQL Server<br/>database da conciliação)]
     MQ[[RabbitMQ]]
     S3[(Floci / S3)]
     UI[Frontend React<br/>fase 4]
@@ -31,12 +32,12 @@ flowchart LR
     UI -- HTTP --> R
     L --- DB
     C --- DB
-    R --- DB
+    R --- DBR
 ```
 
 - **Monolito modular:** cada módulo tem quatro projetos (`Domain`, `Application`, `Infrastructure`, `Contracts`) e um schema próprio no banco. Um módulo só enxerga o `Contracts` de outro. Ver [ADR 0001](docs/adr/0001-monolito-modular-na-fase-1.md).
 - **Ledger:** cada operação gera uma transação contábil cujos débitos e créditos sempre fecham em zero. Tem idempotência por chave, concorrência otimista e outbox gravado na mesma transação.
-- **Conciliação:** consome os eventos do ledger via RabbitMQ, com retry e fila de mensagens mortas, e concilia contra um extrato externo fictício.
+- **Conciliação:** um serviço próprio, com database própria ([ADR 0011](docs/adr/0011-extracao-da-conciliacao-para-servico-proprio.md)). Consome os eventos do ledger via RabbitMQ, com retry e fila de mensagens mortas ([ADR 0010](docs/adr/0010-mensageria-com-rabbitmq-client.md)), e concilia contra um extrato externo fictício. Ver [Conciliação](#conciliação).
 - **Relatório regulatório:** um Worker Service calcula a posição de crédito por cliente, valida contra a contabilidade e contra um XSD, e envia o arquivo para o S3, emulado localmente pelo Floci ([ADR 0003](docs/adr/0003-floci-como-emulador-de-aws.md)).
 
 ## Fases
@@ -45,7 +46,7 @@ flowchart LR
 |---|---|---|
 | 0 | Estrutura do repositório, CI, compose, ADRs iniciais | ✅ Concluída |
 | 1 | Ledger: partidas dobradas, idempotência, concorrência, períodos contábeis, outbox | ✅ Concluída |
-| 2 | Conciliação: RabbitMQ, outbox relay, retry, dead-letter, extração para serviço próprio | 🚧 Em construção |
+| 2 | Conciliação: RabbitMQ, outbox relay, retry, dead-letter, extração para serviço próprio | ✅ Concluída |
 | 3 | Crédito e relatório regulatório: Worker Service, validação, XML, upload para S3 | — |
 | 4 | Frontend React + TypeScript e deploy curto na AWS | — |
 
@@ -96,12 +97,10 @@ O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.htt
 | `GET /periods/{yyyy-MM}` | Situação de um período | `200` |
 | `GET /accounts/{id}/balance?asOf=yyyy-MM-dd` | Saldo hoje ou numa data passada | `200` com `balance` |
 | `GET /accounts/{id}/entries?page=1&pageSize=50` | Extrato paginado (até 200 por página) | `200` |
-| `POST /statements` (porta 8082) | Recebe o extrato do banco de uma data (multipart com `date` e `file`, CSV de até 5 MB) e concilia a data. Reenviar a mesma data substitui o extrato | `200` com a conciliação da data |
-| `GET /reconciliations?date=yyyy-MM-dd` (porta 8082) | Conciliação de uma data: `summary` com a contagem dos 4 status (`Matched`, `AmountMismatch`, `MissingInStatement`, `MissingInLedger`) e `items` com cada par | `200` |
+| `GET /accounts/by-code/{code}/entries?date=yyyy-MM-dd` | Partidas de uma conta interna numa data contábil, paginadas como o extrato. É a fonte do gerador de extrato (conta `1.1.2`) | `200` |
 
 - **Data contábil:** depósito, saque e transferência aceitam `bookingDate`. Sem ele, vale a data de hoje no fuso de São Paulo. A data pode ser retroativa desde que o período esteja aberto ([ADR 0005](docs/adr/0005-data-contabil-com-fechamento-mensal.md)). O calendário começa em `2026-01` ([ADR 0009](docs/adr/0009-periodo-inicial-do-calendario-contabil.md)).
-- **Idempotência:** toda escrita do ledger exige o header `Idempotency-Key` (até 100 caracteres). Reenviar a mesma requisição com a mesma chave devolve a resposta gravada, com o header `Idempotent-Replayed: true`, e não lança de novo. A mesma chave com outro corpo ou outra rota é recusada. O upload do extrato não usa chave, porque reenviar substitui o extrato da data ([ADR 0007](docs/adr/0007-idempotencia-por-chave-na-mesma-transacao.md)).
-- **Extrato:** CSV em UTF-8 com o cabeçalho `external_reference,date,amount`, a data de todas as linhas igual à do envio e o valor com ponto decimal e até 2 casas (`-40.50`). Uma linha inválida recusa o arquivo inteiro. A resposta traz as 100 primeiras linhas inválidas em `errors` (`[{ "line": 3, "code": "invalid_amount" }]`, contando o cabeçalho como linha 1) e o total em `invalidLineCount`.
+- **Idempotência:** toda escrita do ledger exige o header `Idempotency-Key` (até 100 caracteres). Reenviar a mesma requisição com a mesma chave devolve a resposta gravada, com o header `Idempotent-Replayed: true`, e não lança de novo. A mesma chave com outro corpo ou outra rota é recusada. ([ADR 0007](docs/adr/0007-idempotencia-por-chave-na-mesma-transacao.md)).
 - **Concorrência:** duas operações na mesma conta ao mesmo tempo não sobrescrevem o saldo uma da outra. A perdedora é repetida automaticamente, até 3 tentativas, e só então a API responde `409` ([ADR 0008](docs/adr/0008-concorrencia-otimista-nas-contas-e-bloqueio-no-calendario.md)).
 
 Como uma escrita é processada:
@@ -143,7 +142,88 @@ Os erros de requisição e de negócio saem como ProblemDetails ([RFC 9457](http
 }
 ```
 
-Os logs da API saem em JSON no console (`docker compose logs api`). O `TraceId` de cada linha de log é o trecho do meio do `traceId` da resposta (`544de755…` no exemplo), então um erro devolvido ao cliente leva direto às linhas de log daquela requisição. As escritas também registram a `IdempotencyKey`.
+Os logs da API saem em JSON no console (`docker compose logs api`). O `TraceId` de cada linha de log é o trecho do meio do `traceId` da resposta (`544de755…` no exemplo), então um erro devolvido ao cliente leva direto às linhas de log daquela requisição. As escritas também registram a `IdempotencyKey`. O serviço de conciliação loga no mesmo formato (`docker compose logs reconciliation`), e cada mensagem que vai para a DLQ gera uma linha `Error`.
+
+## Conciliação
+
+O ledger publica cada lançamento no RabbitMQ, e o serviço de conciliação guarda os que passam pela conta de liquidação (`1.1.2`): depósitos, saques e os estornos deles. O banco envia o extrato de uma data em CSV, e o serviço casa cada linha com um lançamento pela referência externa e pelo valor.
+
+```mermaid
+flowchart LR
+    subgraph API["CoreBanking.Api :8080"]
+        H[Handlers do ledger]
+        RL[OutboxRelay]
+    end
+    DBL[(CoreBanking<br/>schema ledger)]
+    subgraph MQ["RabbitMQ :5672, painel :15672"]
+        X{{ledger.events<br/>exchange topic}}
+        Q[[reconciliation.journal-entries]]
+        QR[[reconciliation.journal-entries.retry<br/>TTL 5 s, sem consumidor]]
+        QD[[reconciliation.journal-entries.dlq]]
+    end
+    subgraph SVC["Reconciliation.Service :8082"]
+        CO[JournalEntryPostedConsumer]
+        EP[POST /statements<br/>GET /reconciliations]
+    end
+    DBR[(CoreBankingReconciliation)]
+
+    H -- lançamento e outbox<br/>no mesmo commit --> DBL
+    RL -- lê as pendentes --> DBL
+    RL -- publisher confirms --> X
+    X -- journal-entry.posted --> Q
+    Q --> CO
+    CO -- falha transitória --> QR
+    QR -- prazo vencido --> Q
+    CO -- venenosa, permanente<br/>ou 3ª falha --> QD
+    CO -- inbox e LedgerItem<br/>no mesmo commit, depois ack --> DBR
+    EP --> DBR
+```
+
+- **Do ledger ao broker:** o lançamento e a mensagem do outbox são gravados no mesmo commit. O `OutboxRelay` publica as pendentes a cada segundo e só marca cada uma depois da confirmação do broker. A entrega é pelo menos uma vez.
+- **Do broker à conciliação:** o consumidor grava o `MessageId` no inbox (`ProcessedMessages`) e o item do ledger no mesmo commit, e só então confirma a mensagem. Uma cópia repetida bate na chave primária do inbox e é descartada, então cada evento tem efeito uma vez só.
+- **Falhas:** uma falha transitória (o banco fora do ar, por exemplo) volta depois de 5 s pela fila de retry, até 3 tentativas. Uma mensagem ilegível ou recusada por regra de negócio vai direto para a DLQ, onde espera por uma pessoa.
+- **Casamento:** dentro de cada par (referência, data), as linhas do extrato e os itens do ledger são pareados pelo valor exato. O que sobra vira divergência. A conciliação da data é recalculada a cada extrato enviado e a cada item novo do ledger.
+
+| Status | Quando |
+|---|---|
+| `Matched` | Mesma referência, data e valor nos dois lados |
+| `AmountMismatch` | Mesma referência e data, valores diferentes |
+| `MissingInStatement` | Está no ledger e não está no extrato |
+| `MissingInLedger` | Está no extrato e não está no ledger |
+
+| Método e rota (porta 8082) | O que faz | Sucesso |
+|---|---|---|
+| `POST /statements` | Recebe o extrato de uma data (multipart com `date` e `file`, CSV de até 5 MB) e concilia a data. Reenviar a mesma data substitui o extrato | `200` com a conciliação da data |
+| `GET /reconciliations?date=yyyy-MM-dd` | Conciliação de uma data: `summary` com a contagem de cada status e `items` com cada par | `200` |
+
+- **Extrato:** CSV em UTF-8 com o cabeçalho `external_reference,date,amount`, a data de todas as linhas igual à do envio e o valor com ponto decimal e até 2 casas (`-40.50`). Uma linha inválida recusa o arquivo inteiro, e o extrato anterior da data continua valendo. A resposta traz as 100 primeiras linhas inválidas em `errors` (`[{ "line": 3, "code": "invalid_amount" }]`, contando o cabeçalho como linha 1) e o total em `invalidLineCount`.
+- **Sem `Idempotency-Key`:** reenviar o extrato de uma data substitui o anterior, então repetir o envio já é seguro.
+
+### Roteiro: os 4 status
+
+Com o `docker compose up` rodando, abra o [`CoreBanking.Reconciliation.Service.http`](src/Hosts/CoreBanking.Reconciliation.Service/CoreBanking.Reconciliation.Service.http) e execute as requisições de cima para baixo. Ele cadastra uma cliente, faz 3 depósitos com data contábil `2026-11-20` na API, envia um extrato com uma divergência de cada tipo e consulta o resultado:
+
+```json
+"summary": { "Matched": 1, "MissingInLedger": 1, "MissingInStatement": 1, "AmountMismatch": 1 }
+```
+
+O extrato também pode vir do gerador, que lê da API os lançamentos da conta de liquidação numa data e escreve o CSV com as divergências pedidas: `--drop` tira lançamentos do extrato, `--mismatch` soma 1,00 ao valor e `--extra` acrescenta linhas que não existem no ledger.
+
+```bash
+dotnet run --project tools/CoreBanking.StatementGenerator -- --date 2026-11-20 --drop 1 --mismatch 1 --extra 1 --output extrato.csv
+curl -F date=2026-11-20 -F file=@extrato.csv http://localhost:8082/statements
+```
+
+No PowerShell do Windows 5.1, `curl` é um apelido de outro comando: use `curl.exe`.
+
+### Roteiro: uma mensagem na DLQ
+
+1. Abra o painel em `http://localhost:15672` (usuário e senha no [`.env.example`](.env.example)) e vá em *Queues and Streams* → `reconciliation.journal-entries`.
+2. Em *Publish message*, escreva `{}` no *Payload*, sem nenhuma propriedade, e clique em *Publish message*. Sem `message_id`, a mensagem é venenosa.
+3. O consumidor a recusa na hora, sem tentar de novo: a fila `reconciliation.journal-entries.dlq` passa a ter 1 mensagem em *Ready*. Em *Get messages* (com *Ack mode* em *Nack message requeue true*), o header `x-last-error` traz o motivo, e `docker compose logs reconciliation` mostra a linha `Error`.
+4. Para limpar, use *Purge Messages* na DLQ. Depois de corrigir a causa de uma falha real, as mensagens podem voltar para a fila principal com *Move messages*, que depende do plugin de shovel ([ADR 0010](docs/adr/0010-mensageria-com-rabbitmq-client.md), seção "Reprocessar a DLQ").
+
+Também vão para a DLQ, sem retry, os eventos recusados por regra de negócio: `ledger_item.external_reference_required` (um estorno antigo, gravado sem referência externa), `ledger_item.external_reference_too_long` e `ledger_item.invalid_amount`. Esses códigos ficam no header `x-last-error` e no log, porque não há uma requisição HTTP para recebê-los.
 
 ## Regras de negócio e códigos de erro
 
@@ -156,9 +236,9 @@ Os logs da API saem em JSON no console (`docker compose logs api`). O `TraceId` 
 |---|---|---|
 | 400 | `idempotency.key_required` | Escrita sem o header `Idempotency-Key` |
 | 400 | `idempotency.invalid_key` | Header com mais de um valor ou com mais de 100 caracteres |
-| 400 | `request.invalid` | JSON malformado, data inválida ou número fora do intervalo do tipo |
+| 400 | `request.invalid` | JSON malformado, data inválida, número fora do intervalo do tipo ou campo obrigatório ausente no envio do extrato |
 | 404 | `request.route_not_found` | Rota inexistente |
-| 404 | `account.not_found`, `journal_entry.not_found` | Conta ou lançamento inexistente |
+| 404 | `account.not_found`, `journal_entry.not_found` | Conta ou lançamento inexistente. Na rota por código, também uma conta de cliente |
 | 404 | `statement.not_found` | Conciliação de uma data sem extrato enviado |
 | 405 | `request.method_not_allowed` | Método HTTP que a rota não aceita |
 | 413 | `request.too_large` | Extrato com mais de 5 MB |
@@ -195,29 +275,44 @@ Os códigos `entry.unbalanced`, `entry.too_few_postings` e `posting.invalid_side
 ### Limitações conhecidas
 
 - **Saldo histórico com lançamento retroativo:** a regra "a conta de cliente não fica negativa" é conferida contra o saldo atual, não em cada data desde a data contábil. Exemplo: um depósito de 100,00 hoje seguido de um saque de 100,00 com data de dez dias atrás é aceito. O saldo atual fica zero, mas o saldo consultado com `asOf` entre as duas datas aparece negativo. Conferir cada data exigiria recalcular o histórico com bloqueio a cada lançamento retroativo.
-- As dívidas técnicas que ficaram para as próximas fases estão listadas na [auditoria da fase 1](docs/auditoria/2026-12-07-auditoria-fase-1.md).
+- **Um relay por instância da API:** duas instâncias publicariam as mesmas mensagens. O inbox da conciliação absorve as cópias, mas o tráfego dobra ([ADR 0010](docs/adr/0010-mensageria-com-rabbitmq-client.md)).
+- **RabbitMQ de um nó só, com filas `classic` e um usuário para os dois serviços.** O que mudaria em produção está no ADR 0010.
+- As dívidas técnicas estão listadas na [auditoria da fase 1](docs/auditoria/2026-12-07-auditoria-fase-1.md). A fase 2 resolveu o DEBT-003 (outbox pronto para o relay), o DEBT-004 (índices de leitura) e o DEBT-006 (retenção da idempotência).
 
 ## Estrutura
 
 ```
 src/
 ├─ Modules/                    um módulo = 4 projetos (ver ADR 0001)
-│  └─ Ledger/
-│     ├─ CoreBanking.Ledger.Domain
-│     ├─ CoreBanking.Ledger.Application
-│     ├─ CoreBanking.Ledger.Infrastructure
-│     └─ CoreBanking.Ledger.Contracts
+│  ├─ Ledger/
+│  │  ├─ CoreBanking.Ledger.Domain
+│  │  ├─ CoreBanking.Ledger.Application
+│  │  ├─ CoreBanking.Ledger.Infrastructure      inclui o OutboxRelay
+│  │  └─ CoreBanking.Ledger.Contracts           inclui o evento publicado
+│  └─ Reconciliation/
+│     ├─ CoreBanking.Reconciliation.Domain
+│     ├─ CoreBanking.Reconciliation.Application
+│     ├─ CoreBanking.Reconciliation.Infrastructure  consumidor, retry e DLQ
+│     └─ CoreBanking.Reconciliation.Contracts
 └─ Hosts/                      processos executáveis
-   └─ CoreBanking.Api          monolito modular
+   ├─ CoreBanking.Api          monolito modular (ledger)
+   └─ CoreBanking.Reconciliation.Service   serviço de conciliação (ADR 0011)
+tools/
+└─ CoreBanking.StatementGenerator  gera o extrato fictício a partir do ledger
 tests/
-├─ CoreBanking.Ledger.Domain.Tests       testes unitários do domínio
-├─ CoreBanking.Ledger.Application.Tests  testes dos handlers, com fakes
-└─ CoreBanking.Ledger.IntegrationTests   testes de integração (API e banco)
+├─ CoreBanking.ArchitectureTests             nenhum módulo enxerga outro além do Contracts
+├─ CoreBanking.Ledger.Domain.Tests           testes unitários do domínio
+├─ CoreBanking.Ledger.Application.Tests      testes dos handlers, com fakes
+├─ CoreBanking.Ledger.IntegrationTests       testes de integração (API, banco e broker)
+├─ CoreBanking.Reconciliation.Domain.Tests
+├─ CoreBanking.Reconciliation.Application.Tests
+├─ CoreBanking.Reconciliation.IntegrationTests  inclui o teste de ponta a ponta
+└─ CoreBanking.StatementGenerator.Tests
 docs/adr/                      decisões de arquitetura
 docs/auditoria/                auditorias técnicas
 ```
 
-Os módulos `Credit` e `Reconciliation`, os hosts `Reconciliation.Service` e `RegulatoryReporting.Worker` e a pasta `tools/` (geradores de dados fictícios) entram nas fases 2 e 3.
+O módulo `Credit` e o host `RegulatoryReporting.Worker` entram na fase 3.
 
 Arquivos de raiz que valem para toda a solution:
 
@@ -249,5 +344,5 @@ Arquivos de raiz que valem para toda a solution:
 - Uma branch por tarefa e pull request com checklist de autorrevisão. A `main` é protegida e exige CI verde.
 - Commits no padrão Conventional Commits, em português.
 - TDD com xUnit v3.
-- O CI roda `dotnet format --verify-no-changes`, build, testes e `docker compose build`.
+- O CI roda `dotnet format --verify-no-changes`, build, testes, `docker compose build` e um teste de fumaça que sobe o compose e chama o `/health/ready` da API e do serviço de conciliação.
 - Código e identificadores em inglês; documentação em português.
