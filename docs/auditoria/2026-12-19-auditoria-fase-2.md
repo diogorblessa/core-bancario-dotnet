@@ -20,10 +20,10 @@ Todos os bugs e as duas dívidas foram corrigidos. Cada bug tem um teste que fal
 
 | ID | Status | O que mudou | Teste |
 |---|---|---|---|
-| BUG-008 | Corrigido | Migration `StoreReferencesAsUnicode`: as três colunas de referência passam a `nvarchar(100)`, como no ledger | `ReconciliationEndpointTests.UnicodeReferences_AreKeptAndNotMatchedWithEachOther` |
+| BUG-008 | Corrigido | Migration `StoreReferencesAsUnicode`: as três colunas de referência passam a `nvarchar(100)`, como no ledger. Uma referência já gravada com `?` não tem como ser recuperada: só uma nova entrega do evento a regravaria | `ReconciliationEndpointTests.UnicodeReferences_AreKeptAndNotMatchedWithEachOther` |
 | BUG-009 | Corrigido | O consumidor espera o fim da assinatura (`UnregisteredAsync`) ou o fechamento do canal (`ChannelShutdownAsync`) e então sai, e o laço que já existia reconecta e declara a fila de novo. A recuperação automática do cliente foi desligada para não disputar o mesmo canal ([ADR 0010](../adr/0010-mensageria-com-rabbitmq-client.md)) | `ConsumerTests.QueueDeletedWhileConsuming_ConsumerComesBack` |
 | BUG-010 | Corrigido | A desserialização exige os campos obrigatórios e recusa `null` onde o contrato não aceita (`RespectRequiredConstructorParameters`, `RespectNullableAnnotations`). O consumidor também recusa `JournalEntryId` vazio, evento sem linhas, lado diferente de `Debit`/`Credit` e valor menor ou igual a zero. Tudo isso vai direto para a DLQ, como mensagem venenosa | `RetryAndDlqTests.IncompleteEvent_GoesToDlqImmediately` (6 casos) |
-| BUG-011 | Corrigido | `LedgerItem.Create` apara a referência, como o parser já fazia com o extrato. A vírgula não tem como entrar num CSV sem aspas: virou limitação documentada no README | `LedgerItemTests.Create_WithSpacesAroundReference_TrimsIt` |
+| BUG-011 | Corrigido | `LedgerItem.Create` apara a referência, como o parser já fazia com o extrato, e a migration `ReconcileByReference` apara as referências gravadas antes. A vírgula não tem como entrar num CSV sem aspas: virou limitação documentada no README | `LedgerItemTests.Create_WithSpacesAroundReference_TrimsIt` |
 | DEBT-011 | **Resolvido** | Ver abaixo | Ver abaixo |
 | DEBT-012 | **Resolvido** | `CoreBanking.Reconciliation.Service` entrou na regra "não depende do Ledger além dos Contracts", e `CoreBanking.Api` entrou na regra "não depende da conciliação". Uma mutação temporária (o `Api` na regra da conciliação) fez o teste falhar nos tipos do host, o que prova que a regra enxerga os hosts | `ModuleBoundaryTests` |
 
@@ -32,7 +32,7 @@ Todos os bugs e as duas dívidas foram corrigidos. Cada bug tem um teste que fal
 - **Recálculo por referência.** Um item novo do ledger recalcula só o grupo da referência dele. O upload continua recalculando a data inteira. Para isso:
   - a chave de `ReconciliationResults` passou de `(Date, Position)` para `(Date, ExternalReference, Position)`, com a posição contada dentro da referência;
   - entraram os índices `(BookingDate, ExternalReference)` em `LedgerItems` e `(StatementDate, ExternalReference)` em `StatementLines`;
-  - as colunas de referência ganharam a collation binária `Latin1_General_100_BIN2`. Com a collation padrão, que ignora maiúsculas, recalcular `PIX-1` também leria e apagaria `pix-1`, que o `Reconciler` trata como outra referência.
+  - as colunas de referência ganharam a collation binária `Latin1_General_100_BIN2`. Com a collation padrão, que ignora maiúsculas, recalcular `PIX-1` também leria `pix-1`, que o `Reconciler` trata como outro grupo, e os dois grupos colidiriam na chave `(data, referência, posição 0)`.
 
   Testes: `RunReconciliationHandlerTests.RunForReference_*` e `ReconciliationEndpointTests.ReferencesDifferingOnlyInCase_AreSeparateGroups`.
 - **Paginação.** `GET /reconciliations` aceita `page` e `pageSize`, com as mesmas regras e códigos do ledger. `summary` e o novo `totalItems` contam a data inteira, no banco. O upload responde com a primeira página. Testes: `GetReconciliationHandlerTests.Get_ReturnsTheRequestedPage_SummaryCountsAll`, `Get_InvalidPaging_Throws` e `ReconciliationEndpointTests.Get_IsPaged_SummaryCountsTheWholeDate`.
@@ -53,7 +53,18 @@ As duas migrations também foram aplicadas sobre um banco com dados da versão a
 **Testes da seção D:**
 - Os cenários 2, 5, 9 e 10 ganharam testes, além dos testes dos bugs (fila recriada e referência Unicode).
 - O cenário 3 (dois relays) não ganhou teste: é decisão documentada, e a reprodução da auditoria já mediu o comportamento (Apêndice).
-- A suíte passou de 289 para 316 testes.
+- A suíte passou de 289 para 318 testes.
+
+**Revisão independente das correções.** Um segundo revisor leu a branch das correções e confirmou o recálculo por referência, a paginação, a reconexão do consumidor e que a validação estrita não recusa evento legítimo do ledger. Ele trouxe 4 pontos, todos corrigidos:
+
+| Ponto | Correção | Teste |
+|---|---|---|
+| **Média.** O SQL Server ignora espaços no fim ao comparar e ao checar unicidade, em qualquer collation. Um item gravado antes da correção do BUG-011 com `'PIX-1 '` colidia com a linha `PIX-1` na chave nova, e todo upload da data respondia `500`. Com espaço no início, o item nunca casava | A migration `ReconcileByReference` apara as referências antigas antes de criar a chave | `ReconcileByReferenceMigrationTests.OldReferenceWithSpaces_IsTrimmed_AndTheMigrationGoesBackDown` (falhava com `500`) |
+| **Baixa.** O `Down` da mesma migration falhava com duas referências na mesma data, porque as posições recomeçam em cada referência | O `Down` numera as posições de novo, por data, antes de recriar a chave antiga | O mesmo teste (falhava com chave duplicada) |
+| **Baixa.** Depois do recálculo por referência, o teste do BUG-008 não relia mais as referências Unicode do banco | Um depósito Unicode depois do upload recalcula o grupo a partir do banco | `ReconciliationEndpointTests.UnicodeReferences_AreKeptAndNotMatchedWithEachOther` |
+| **Baixa.** Com a recuperação automática do cliente desligada, nenhum teste cobria a conexão fechada pelo broker | — (o comportamento já estava certo) | `ConsumerTests.ConnectionClosedByBroker_ConsumerComesBack`. Uma mutação que impede o consumidor de perceber o fim da assinatura faz o teste falhar |
+
+Ficou como está: a consulta lê o resumo e a página em duas leituras. Um upload que termine entre elas pode deixar as duas de versões diferentes até a próxima consulta.
 
 ---
 
