@@ -1,3 +1,5 @@
+using CoreBanking.Ledger.Infrastructure;
+using CoreBanking.Ledger.Infrastructure.Persistence;
 using CoreBanking.Reconciliation.Infrastructure;
 using CoreBanking.Reconciliation.Infrastructure.Persistence;
 
@@ -43,6 +45,7 @@ public sealed class ReconciliationFixture : IAsyncLifetime
         Configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["ConnectionStrings:Ledger"] = connectionString,
                 ["ConnectionStrings:Reconciliation"] = connectionString,
                 ["ConnectionStrings:RabbitMq"] = _rabbitMq.GetConnectionString(),
             })
@@ -57,6 +60,11 @@ public sealed class ReconciliationFixture : IAsyncLifetime
 
         await using var scope = _services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<ReconciliationDbContext>().Database.MigrateAsync();
+
+        // The end-to-end test runs the whole API, so the ledger's schema lives in the same database.
+        await using var ledger = new ServiceCollection().AddLedgerModule(Configuration).BuildServiceProvider();
+        await using var ledgerScope = ledger.CreateAsyncScope();
+        await ledgerScope.ServiceProvider.GetRequiredService<LedgerDbContext>().Database.MigrateAsync();
     }
 
     public Task<IConnection> ConnectToRabbitMqAsync(CancellationToken ct) =>

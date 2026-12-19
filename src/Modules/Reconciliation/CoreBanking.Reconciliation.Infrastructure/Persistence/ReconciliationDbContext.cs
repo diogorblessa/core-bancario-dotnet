@@ -1,4 +1,5 @@
 using CoreBanking.Reconciliation.Domain.LedgerItems;
+using CoreBanking.Reconciliation.Domain.Matching;
 using CoreBanking.Reconciliation.Domain.Statements;
 using CoreBanking.Reconciliation.Infrastructure.Inbox;
 
@@ -15,6 +16,8 @@ public sealed class ReconciliationDbContext(DbContextOptions<ReconciliationDbCon
     public DbSet<ProcessedMessage> ProcessedMessages => Set<ProcessedMessage>();
 
     public DbSet<Statement> Statements => Set<Statement>();
+
+    public DbSet<ReconciliationResult> ReconciliationResults => Set<ReconciliationResult>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

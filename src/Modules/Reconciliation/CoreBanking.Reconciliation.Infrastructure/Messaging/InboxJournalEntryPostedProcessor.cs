@@ -1,5 +1,7 @@
 using CoreBanking.Ledger.Contracts.Events;
+using CoreBanking.Reconciliation.Application.Abstractions;
 using CoreBanking.Reconciliation.Application.LedgerItems;
+using CoreBanking.Reconciliation.Application.Reconciliations;
 using CoreBanking.Reconciliation.Infrastructure.Inbox;
 using CoreBanking.Reconciliation.Infrastructure.Persistence;
 
@@ -14,6 +16,8 @@ namespace CoreBanking.Reconciliation.Infrastructure.Messaging;
 internal sealed partial class InboxJournalEntryPostedProcessor(
     ReconciliationDbContext db,
     RegisterLedgerItemHandler handler,
+    IReconciliationLock reconciliationLock,
+    RunReconciliationHandler reconciliation,
     TimeProvider time,
     ILogger<InboxJournalEntryPostedProcessor> logger)
     : IJournalEntryPostedProcessor
@@ -36,8 +40,19 @@ internal sealed partial class InboxJournalEntryPostedProcessor(
             return;
         }
 
-        handler.Handle(posted);
-        await db.SaveChangesAsync(ct);
+        // The item is only tracked here. It is written after the lock, so a statement upload of the same date that
+        // holds the lock never waits on this row while this transaction waits on the lock.
+        var item = handler.Handle(posted);
+        if (item is not null)
+        {
+            await reconciliationLock.AcquireAsync(item.BookingDate, ct);
+            await db.SaveChangesAsync(ct);
+
+            // Reads the item just saved, so the statement of its date (if uploaded) is reconciled with it.
+            await reconciliation.HandleAsync(item.BookingDate, ct);
+            await db.SaveChangesAsync(ct);
+        }
+
         await transaction.CommitAsync(ct);
     }
 

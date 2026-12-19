@@ -22,13 +22,13 @@ public sealed class StatementEndpointTests(ReconciliationFixture fixture) : IDis
     private readonly ReconciliationApiFactory _api = new(fixture.Configuration.GetConnectionString("Reconciliation")!);
 
     [Fact]
-    public async Task UploadValidCsv_Returns202AndStoresLines()
+    public async Task UploadValidCsv_Returns200AndStoresLines()
     {
         var date = new DateOnly(2026, 3, 2);
 
         var response = await UploadAsync(date, Utf8($"{Header}\nDEP-1,2026-03-02,100.00\nSAQ-1,2026-03-02,-40.50\n"));
 
-        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var statement = await GetStoredAsync(date);
         Assert.Equal(
             [new StatementLine(2, "DEP-1", date, 100m), new StatementLine(3, "SAQ-1", date, -40.50m)],
@@ -43,7 +43,7 @@ public sealed class StatementEndpointTests(ReconciliationFixture fixture) : IDis
 
         var response = await UploadAsync(date, [.. bom, .. Utf8($"{Header}\nDEP-1,2026-03-03,100.00\n")]);
 
-        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Single((await GetStoredAsync(date)).Lines);
     }
 
@@ -55,7 +55,7 @@ public sealed class StatementEndpointTests(ReconciliationFixture fixture) : IDis
 
         var response = await UploadAsync(date, Utf8($"{Header}\nDEP-3,2026-03-04,30.00\n"));
 
-        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("DEP-3", Assert.Single((await GetStoredAsync(date)).Lines).ExternalReference);
     }
 
