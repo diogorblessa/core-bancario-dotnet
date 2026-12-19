@@ -11,4 +11,7 @@ internal sealed class EfLedgerItemRepository(ReconciliationDbContext db) : ILedg
 
     public async Task<IReadOnlyList<LedgerItem>> GetByDateAsync(DateOnly date, CancellationToken ct) =>
         await db.LedgerItems.Where(i => i.BookingDate == date).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<LedgerItem>> GetByDateAndReferenceAsync(DateOnly date, string reference, CancellationToken ct) =>
+        await db.LedgerItems.Where(i => i.BookingDate == date && i.ExternalReference == reference).ToListAsync(ct);
 }

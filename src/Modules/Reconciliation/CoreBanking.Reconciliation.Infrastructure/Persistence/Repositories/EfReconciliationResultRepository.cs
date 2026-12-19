@@ -10,22 +10,19 @@ internal sealed class EfReconciliationResultRepository(ReconciliationDbContext d
 {
     public async Task ReplaceAsync(DateOnly date, IReadOnlyList<ReconciliationResult> results, CancellationToken ct)
     {
+        EnsureTransaction();
+
         // The DELETE runs now, not in SaveChanges. Without a transaction, a failed save would lose the old results.
-        if (db.Database.CurrentTransaction is null)
-        {
-            throw new InvalidOperationException("Replacing reconciliation results requires an open transaction.");
-        }
-
         await db.ReconciliationResults.Where(r => r.Date == date).ExecuteDeleteAsync(ct);
+        AddInOrder(results);
+    }
 
-        // The position is part of the key, so it is set before the entry starts being tracked. Add would track every
-        // result with position 0, and the second one would clash with the first.
-        for (var i = 0; i < results.Count; i++)
-        {
-            var entry = db.Entry(results[i]);
-            entry.Property(ReconciliationResultConfiguration.Position).CurrentValue = i;
-            entry.State = EntityState.Added;
-        }
+    public async Task ReplaceAsync(
+        DateOnly date, string reference, IReadOnlyList<ReconciliationResult> results, CancellationToken ct)
+    {
+        EnsureTransaction();
+        await db.ReconciliationResults.Where(r => r.Date == date && r.ExternalReference == reference).ExecuteDeleteAsync(ct);
+        AddInOrder(results);
     }
 
     // Read-only: the results are shown, never changed in place.
@@ -33,6 +30,31 @@ internal sealed class EfReconciliationResultRepository(ReconciliationDbContext d
         await db.ReconciliationResults
             .AsNoTracking()
             .Where(r => r.Date == date)
-            .OrderBy(r => EF.Property<int>(r, ReconciliationResultConfiguration.Position))
+            .OrderBy(r => r.ExternalReference)
+            .ThenBy(r => EF.Property<int>(r, ReconciliationResultConfiguration.Position))
             .ToListAsync(ct);
+
+    private void EnsureTransaction()
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("Replacing reconciliation results requires an open transaction.");
+        }
+    }
+
+    // The position counts inside each reference, so replacing one reference never renumbers the others. It is part of
+    // the key, so it is set before the entry starts being tracked: Add would track every result with position 0.
+    private void AddInOrder(IReadOnlyList<ReconciliationResult> results)
+    {
+        foreach (var group in results.GroupBy(r => r.ExternalReference, StringComparer.Ordinal))
+        {
+            var position = 0;
+            foreach (var result in group)
+            {
+                var entry = db.Entry(result);
+                entry.Property(ReconciliationResultConfiguration.Position).CurrentValue = position++;
+                entry.State = EntityState.Added;
+            }
+        }
+    }
 }

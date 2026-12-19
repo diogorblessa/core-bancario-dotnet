@@ -16,6 +16,18 @@ public sealed class InMemoryReconciliationResultRepository : IReconciliationResu
         return Task.CompletedTask;
     }
 
+    // Keeps the order a read from the database gives: by reference, then by position inside the reference.
+    public Task ReplaceAsync(DateOnly date, string reference, IReadOnlyList<ReconciliationResult> results, CancellationToken ct)
+    {
+        _results[date] = (_results.GetValueOrDefault(date) ?? [])
+            .Where(r => !string.Equals(r.ExternalReference, reference, StringComparison.Ordinal))
+            .Concat(results)
+            .OrderBy(r => r.ExternalReference, StringComparer.Ordinal)
+            .ToList();
+        ReplaceCount++;
+        return Task.CompletedTask;
+    }
+
     public Task<IReadOnlyList<ReconciliationResult>> GetAsync(DateOnly date, CancellationToken ct) =>
         Task.FromResult(_results.GetValueOrDefault(date) ?? []);
 }

@@ -16,9 +16,11 @@ internal sealed class LedgerItemConfiguration : IEntityTypeConfiguration<LedgerI
 
         // nvarchar, like the ledger's column: varchar would turn characters outside Latin-1 into '?', and two different
         // references could then match.
-        builder.Property(i => i.ExternalReference).HasMaxLength(LedgerItem.MaxExternalReferenceLength);
+        builder.Property(i => i.ExternalReference)
+            .HasMaxLength(LedgerItem.MaxExternalReferenceLength)
+            .UseCollation(ReconciliationDbContext.ReferenceCollation);
 
-        // A reconciliation run reads every item of one date.
-        builder.HasIndex(i => i.BookingDate).HasDatabaseName("IX_LedgerItems_BookingDate");
+        // A full run reads every item of one date; a new item reads only its reference group.
+        builder.HasIndex(i => new { i.BookingDate, i.ExternalReference }).HasDatabaseName("IX_LedgerItems_BookingDate_ExternalReference");
     }
 }

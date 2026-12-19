@@ -87,6 +87,30 @@ public sealed class ReconciliationEndpointTests(ReconciliationFixture fixture) :
         Assert.Equal("MissingInLedger", items["PIX-中国"]);
     }
 
+    // The Reconciler compares references exactly. The database must too, or recomputing "PIX-1" would also read and
+    // replace "pix-1".
+    [Fact]
+    public async Task ReferencesDifferingOnlyInCase_AreSeparateGroups()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var date = new DateOnly(2026, 4, 4);
+        using var content = new MultipartFormDataContent
+        {
+            { new StringContent("2026-04-04"), "date" },
+            { new ByteArrayContent(Encoding.UTF8.GetBytes("external_reference,date,amount\nPIX-1,2026-04-04,10.00\npix-1,2026-04-04,10.00\n")), "file", "extrato.csv" },
+        };
+        var upload = await _api.CreateClient().PostAsync("/statements", content, ct);
+
+        await ProcessDepositAsync("PIX-1", 10m, date, ct);
+        var view = await ReadAsync(await _api.CreateClient().GetAsync("/reconciliations?date=2026-04-04", ct));
+
+        Assert.Equal(HttpStatusCode.OK, upload.StatusCode);
+        var items = view.GetProperty("items").EnumerateArray()
+            .Select(i => (i.GetProperty("externalReference").GetString(), i.GetProperty("status").GetString()))
+            .ToList();
+        Assert.Equal([("PIX-1", "Matched"), ("pix-1", "MissingInLedger")], items);
+    }
+
     private async Task ProcessDepositAsync(string reference, decimal amount, DateOnly date, CancellationToken ct)
     {
         var posted = new JournalEntryPosted(

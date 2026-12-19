@@ -11,6 +11,10 @@ public sealed class ReconciliationDbContext(DbContextOptions<ReconciliationDbCon
 {
     public const string Schema = "reconciliation";
 
+    // References are grouped and compared exactly (ordinal) by the Reconciler. A binary collation makes the database
+    // compare them the same way, so a query for "PIX-1" never also returns "pix-1".
+    public const string ReferenceCollation = "Latin1_General_100_BIN2";
+
     public DbSet<LedgerItem> LedgerItems => Set<LedgerItem>();
 
     public DbSet<ProcessedMessage> ProcessedMessages => Set<ProcessedMessage>();

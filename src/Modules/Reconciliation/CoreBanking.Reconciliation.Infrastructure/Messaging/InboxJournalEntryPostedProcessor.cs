@@ -48,8 +48,9 @@ internal sealed partial class InboxJournalEntryPostedProcessor(
             await reconciliationLock.AcquireAsync(item.BookingDate, ct);
             await db.SaveChangesAsync(ct);
 
-            // Reads the item just saved, so the statement of its date (if uploaded) is reconciled with it.
-            await reconciliation.HandleAsync(item.BookingDate, ct);
+            // Reads the item just saved, so the statement of its date (if uploaded) is reconciled with it. Only its
+            // reference group changes, so only that group is recomputed.
+            await reconciliation.HandleAsync(item.BookingDate, item.ExternalReference, ct);
             await db.SaveChangesAsync(ct);
         }
 
