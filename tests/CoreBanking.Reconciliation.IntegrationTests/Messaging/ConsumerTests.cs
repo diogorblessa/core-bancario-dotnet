@@ -114,6 +114,74 @@ public sealed class ConsumerTests(ReconciliationFixture fixture)
         }
     }
 
+    // The broker cancels the subscription when the queue is deleted, for example to recreate it as a quorum queue.
+    // The consumer must notice, connect again and declare the queue, or it stops consuming in silence.
+    [Fact]
+    public async Task QueueDeletedWhileConsuming_ConsumerComesBack()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var posted = Deposit(75m);
+        await using var connection = await fixture.ConnectToRabbitMqAsync(ct);
+        using var consumer = new JournalEntryPostedConsumer(
+            fixture.Scopes, fixture.Configuration, NullLogger<JournalEntryPostedConsumer>.Instance);
+        await consumer.StartAsync(ct);
+        try
+        {
+            await WaitForConsumerAsync(connection, ct);
+            await using (var channel = await connection.CreateChannelAsync(cancellationToken: ct))
+            {
+                await channel.QueueDeleteAsync(ReconciliationTopology.Queue, cancellationToken: ct);
+            }
+
+            await WaitForConsumerAsync(connection, ct);
+            await using (var channel = await connection.CreateChannelAsync(cancellationToken: ct))
+            {
+                await channel.BasicPublishAsync(
+                    LedgerEvents.Exchange,
+                    LedgerEvents.JournalEntryPostedRoutingKey,
+                    mandatory: true,
+                    new BasicProperties { MessageId = Guid.NewGuid().ToString(), Type = JournalEntryPosted.EventType },
+                    JsonSerializer.SerializeToUtf8Bytes(posted, JsonSerializerOptions.Web),
+                    ct);
+            }
+
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+            while (await CountLedgerItemsAsync(posted.JournalEntryId, ct) == 0 && DateTimeOffset.UtcNow < deadline)
+            {
+                await Task.Delay(200, ct);
+            }
+
+            Assert.Equal(1, await CountLedgerItemsAsync(posted.JournalEntryId, ct));
+        }
+        finally
+        {
+            await consumer.StopAsync(CancellationToken.None);
+        }
+    }
+
+    // A passive declare of a missing queue closes its channel, so each attempt opens a new one.
+    private static async Task WaitForConsumerAsync(IConnection connection, CancellationToken ct)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(20);
+        while (true)
+        {
+            try
+            {
+                await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
+                if ((await channel.QueueDeclarePassiveAsync(ReconciliationTopology.Queue, ct)).ConsumerCount > 0)
+                {
+                    return;
+                }
+            }
+            catch (RabbitMQ.Client.Exceptions.OperationInterruptedException)
+            {
+            }
+
+            Assert.True(DateTimeOffset.UtcNow < deadline, "The consumer did not subscribe to the queue in 20 seconds.");
+            await Task.Delay(200, ct);
+        }
+    }
+
     private static JournalEntryPosted Deposit(decimal amount) =>
         new(
             Guid.NewGuid(),
