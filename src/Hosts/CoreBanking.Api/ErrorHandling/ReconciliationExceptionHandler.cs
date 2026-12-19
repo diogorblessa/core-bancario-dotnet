@@ -42,10 +42,11 @@ internal sealed partial class ReconciliationExceptionHandler(
             },
         };
 
-        // Every invalid line at once, so the bank can fix the file in one pass.
+        // The first invalid lines and the total, so the bank can fix the file in few passes.
         if (exception is StatementRejectedException { Errors.Count: > 0 } invalid)
         {
             context.ProblemDetails.Extensions["errors"] = invalid.Errors.Select(e => new { line = e.LineNumber, code = e.Code });
+            context.ProblemDetails.Extensions["invalidLineCount"] = invalid.InvalidLineCount;
         }
 
         httpContext.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;

@@ -100,6 +100,19 @@ public class StatementCsvParserTests
 
         Assert.Equal("statement.invalid_lines", ex.Code);
         Assert.Equal([new StatementLineError(3, "invalid_amount"), new StatementLineError(5, "date_mismatch")], ex.Errors);
+        Assert.Equal(2, ex.InvalidLineCount);
+    }
+
+    [Fact]
+    public void ManyInvalidLines_ReportsFirst100AndTheTotal()
+    {
+        // A 5 MB file of blank lines would otherwise answer with millions of errors.
+        var ex = Assert.Throws<StatementRejectedException>(() => Parse([Header, .. Enumerable.Repeat("x", 150), "DEP-1,2026-12-18,1.00"]));
+
+        Assert.Equal(150, ex.InvalidLineCount);
+        Assert.Equal(StatementCsvParser.MaxReportedErrors, ex.Errors.Count);
+        Assert.Equal(2, ex.Errors[0].LineNumber);
+        Assert.Equal(101, ex.Errors[^1].LineNumber);
     }
 
     [Fact]

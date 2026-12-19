@@ -84,6 +84,7 @@ public sealed class StatementEndpointTests(ReconciliationFixture fixture) : IDis
         var errors = ((JsonElement)problem.Extensions["errors"]!).EnumerateArray()
             .Select(e => (e.GetProperty("line").GetInt32(), e.GetProperty("code").GetString()));
         Assert.Equal([(3, "invalid_field_count"), (4, "date_mismatch")], errors);
+        Assert.Equal(2, ((JsonElement)problem.Extensions["invalidLineCount"]!).GetInt32());
         Assert.Null(await FindStoredAsync(date));
     }
 

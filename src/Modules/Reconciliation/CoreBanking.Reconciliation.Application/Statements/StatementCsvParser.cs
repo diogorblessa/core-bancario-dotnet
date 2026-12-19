@@ -11,6 +11,10 @@ public static class StatementCsvParser
 {
     public const string Header = "external_reference,date,amount";
 
+    // Enough to fix a file in a few passes. Without a cap, a 5 MB file of blank lines would build an answer
+    // with millions of errors, many times larger than the upload.
+    public const int MaxReportedErrors = 100;
+
     // The largest value a decimal(19,2) column stores. Above it, saving would fail with a database error.
     private const decimal MaxAmount = 99_999_999_999_999_999.99m;
 
@@ -35,6 +39,7 @@ public static class StatementCsvParser
 
         var lines = new List<StatementLine>();
         var errors = new List<StatementLineError>();
+        var invalidLineCount = 0;
         for (var i = 0; i < rows.Count; i++)
         {
             // The header is line 1, so the numbers match the ones an editor shows.
@@ -42,7 +47,11 @@ public static class StatementCsvParser
             var (line, error) = ParseLine(rows[i], lineNumber, statementDate);
             if (error is not null)
             {
-                errors.Add(new StatementLineError(lineNumber, error));
+                invalidLineCount++;
+                if (errors.Count < MaxReportedErrors)
+                {
+                    errors.Add(new StatementLineError(lineNumber, error));
+                }
             }
             else if (line is not null)
             {
@@ -50,9 +59,9 @@ public static class StatementCsvParser
             }
         }
 
-        if (errors.Count > 0)
+        if (invalidLineCount > 0)
         {
-            throw new StatementRejectedException("statement.invalid_lines", errors);
+            throw new StatementRejectedException("statement.invalid_lines", errors, invalidLineCount);
         }
 
         return lines;
