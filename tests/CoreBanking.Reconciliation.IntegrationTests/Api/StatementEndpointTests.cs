@@ -88,6 +88,19 @@ public sealed class StatementEndpointTests(ReconciliationFixture fixture) : IDis
         Assert.Null(await FindStoredAsync(date));
     }
 
+    // Under the 5 MB cap (about 1.2 MB here), but over the line limit: rejected before anything is matched or stored.
+    [Fact]
+    public async Task UploadTooManyLines_Returns422()
+    {
+        var date = new DateOnly(2026, 3, 8);
+        var rows = string.Concat(Enumerable.Range(1, 50_001).Select(i => $"D{i},2026-03-08,1\n"));
+
+        var response = await UploadAsync(date, Utf8($"{Header}\n{rows}"));
+
+        await AssertProblemAsync(response, 422, "statement.too_many_lines");
+        Assert.Null(await FindStoredAsync(date));
+    }
+
     // Form binding throws BadHttpRequestException, which the service answers like any other rejection.
     [Fact]
     public async Task UploadWithoutDate_Returns400RequestInvalid()

@@ -15,6 +15,10 @@ public static class StatementCsvParser
     // with millions of errors, many times larger than the upload.
     public const int MaxReportedErrors = 100;
 
+    // Every upload matches and stores the whole statement in one transaction, holding the date's lock. Measured
+    // before this limit: 209,697 lines (5 MB) took 38 s and about 925 MiB. The limit keeps an upload in seconds.
+    public const int MaxLines = 50_000;
+
     // The largest value a decimal(19,2) column stores. Above it, saving would fail with a database error.
     private const decimal MaxAmount = 99_999_999_999_999_999.99m;
 
@@ -22,7 +26,8 @@ public static class StatementCsvParser
     {
         if (reader.ReadLine() != Header)
         {
-            throw new StatementRejectedException("statement.missing_header", []);
+            throw new StatementRejectedException(
+                "statement.missing_header", $"The first line must be the header '{Header}'.", []);
         }
 
         var rows = new List<string>();
@@ -35,6 +40,12 @@ public static class StatementCsvParser
         while (rows.Count > 0 && string.IsNullOrWhiteSpace(rows[^1]))
         {
             rows.RemoveAt(rows.Count - 1);
+        }
+
+        if (rows.Count > MaxLines)
+        {
+            throw new StatementRejectedException(
+                "statement.too_many_lines", $"The statement has more than {MaxLines} lines.", []);
         }
 
         var lines = new List<StatementLine>();
@@ -61,7 +72,8 @@ public static class StatementCsvParser
 
         if (invalidLineCount > 0)
         {
-            throw new StatementRejectedException("statement.invalid_lines", errors, invalidLineCount);
+            throw new StatementRejectedException(
+                "statement.invalid_lines", $"The statement has {invalidLineCount} invalid line(s).", errors, invalidLineCount);
         }
 
         return lines;

@@ -104,6 +104,34 @@ public sealed class RetryAndDlqTests(ReconciliationFixture fixture)
         Assert.Empty(processor.Calls);
     }
 
+    // JSON that deserializes but is not a complete event: poison too, so it never spends retries or gets stored with
+    // default values such as the date 0001-01-01.
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"journalEntryId":"6f1c0c3e-8a51-4a3a-9a59-0d6f3c1e2b11","recordedAt":"2026-12-18T10:00:00Z","externalReference":"DEP-1","reversalOf":null,"lines":[{"accountId":"6f1c0c3e-8a51-4a3a-9a59-0d6f3c1e2b11","accountCode":"1.1.2","side":"Debit","amount":10.00},{"accountId":"6f1c0c3e-8a51-4a3a-9a59-0d6f3c1e2b11","accountCode":"4.1.1.000001","side":"Credit","amount":10.00}]}""")]
+    [InlineData("""{"journalEntryId":"00000000-0000-0000-0000-000000000000","bookingDate":"2026-12-18","recordedAt":"2026-12-18T10:00:00Z","externalReference":"DEP-1","reversalOf":null,"lines":[{"accountId":"6f1c0c3e-8a51-4a3a-9a59-0d6f3c1e2b11","accountCode":"1.1.2","side":"Debit","amount":10.00},{"accountId":"6f1c0c3e-8a51-4a3a-9a59-0d6f3c1e2b11","accountCode":"4.1.1.000001","side":"Credit","amount":10.00}]}""")]
+    [InlineData("""{"journalEntryId":"6f1c0c3e-8a51-4a3a-9a59-0d6f3c1e2b11","bookingDate":"2026-12-18","recordedAt":"2026-12-18T10:00:00Z","externalReference":"DEP-1","reversalOf":null,"lines":null}""")]
+    [InlineData("""{"journalEntryId":"6f1c0c3e-8a51-4a3a-9a59-0d6f3c1e2b11","bookingDate":"2026-12-18","recordedAt":"2026-12-18T10:00:00Z","externalReference":"DEP-1","reversalOf":null,"lines":[{"accountId":"6f1c0c3e-8a51-4a3a-9a59-0d6f3c1e2b11","accountCode":"1.1.2","side":"debit","amount":10.00},{"accountId":"6f1c0c3e-8a51-4a3a-9a59-0d6f3c1e2b11","accountCode":"4.1.1.000001","side":"Credit","amount":10.00}]}""")]
+    [InlineData("""{"journalEntryId":"6f1c0c3e-8a51-4a3a-9a59-0d6f3c1e2b11","bookingDate":"2026-12-18","recordedAt":"2026-12-18T10:00:00Z","externalReference":"DEP-1","reversalOf":null,"lines":[{"accountId":"6f1c0c3e-8a51-4a3a-9a59-0d6f3c1e2b11","accountCode":"1.1.2","side":"Debit","amount":0},{"accountId":"6f1c0c3e-8a51-4a3a-9a59-0d6f3c1e2b11","accountCode":"4.1.1.000001","side":"Credit","amount":0}]}""")]
+    public async Task IncompleteEvent_GoesToDlqImmediately(string body)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var processor = new FakeProcessor(_ => null);
+        await using var connection = await fixture.ConnectToRabbitMqAsync(ct);
+        await using var channel = await OpenCleanChannelAsync(connection, ct);
+        var messageId = Guid.NewGuid().ToString();
+
+        BasicGetResult? dead = null;
+        await RunConsumerAsync(processor, ct, async () =>
+        {
+            await PublishAsync(channel, messageId, Encoding.UTF8.GetBytes(body), ct);
+            dead = await WaitForDeadLetterAsync(channel, messageId, ct);
+        });
+
+        Assert.Empty(processor.Calls);
+        Assert.Equal(0, Convert.ToInt32(dead!.BasicProperties.Headers![ReconciliationTopology.RetryCountHeader]));
+    }
+
     [Fact]
     public async Task PermanentFailure_GoesToDlqImmediately()
     {

@@ -31,6 +31,14 @@ public sealed partial class JournalEntryPostedConsumer(
     // Enough to tell the cause in the management UI without copying a whole stack trace into every header.
     private const int LastErrorMaxLength = 500;
 
+    // Strict reading: a constructor parameter missing from the body, or null where the contract does not allow it, is a
+    // JsonException. Without this, "{}" deserializes into an event with null lines and the date 0001-01-01.
+    private static readonly JsonSerializerOptions EventJson = new(JsonSerializerOptions.Web)
+    {
+        RespectRequiredConstructorParameters = true,
+        RespectNullableAnnotations = true,
+    };
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // The API starts even when the broker is down: the consumer tries again every 5 seconds.
@@ -42,13 +50,16 @@ public sealed partial class JournalEntryPostedConsumer(
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
+                // Also reached when the broker cancels the subscription or closes the channel: connecting again
+                // declares the queue and subscribes again.
                 LogConnectFailed(logger, ex);
                 await Task.Delay(ReconnectDelay, stoppingToken);
             }
         }
     }
 
-    // Connects, subscribes and waits until the host stops. Deliveries run on the client's dispatcher, one at a time.
+    // Connects, subscribes and waits until the host stops or the subscription ends. Deliveries run on the client's
+    // dispatcher, one at a time.
     private async Task ConsumeAsync(CancellationToken ct)
     {
         // Read here and not at registration, like the connection strings, so tests can replace it.
@@ -57,8 +68,10 @@ public sealed partial class JournalEntryPostedConsumer(
             Uri = new Uri(configuration.GetConnectionString("RabbitMq")
                 ?? throw new InvalidOperationException("Connection string 'ConnectionStrings:RabbitMq' is missing.")),
 
-            // Reconnects a dropped connection and subscribes the consumer again. The first connection is the loop's job.
-            AutomaticRecoveryEnabled = true,
+            // Off: every lost connection, channel or subscription ends ConsumeAsync, and the loop in ExecuteAsync connects
+            // again. The client's recovery covers only a dropped connection, not a subscription the broker cancels (the
+            // queue was deleted), and two mechanisms would race on the same channel.
+            AutomaticRecoveryEnabled = false,
 
             // Shown in the management UI's connection list.
             ClientProvidedName = "reconciliation-consumer",
@@ -72,11 +85,26 @@ public sealed partial class JournalEntryPostedConsumer(
         await channel.BasicQosAsync(prefetchSize: 0, prefetchCount: Prefetch, global: false, ct);
         await ReconciliationTopology.DeclareAsync(channel, ct);
 
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        channel.ChannelShutdownAsync += (_, _) =>
+        {
+            ended.TrySetResult();
+            return Task.CompletedTask;
+        };
+
         var consumer = new AsyncEventingBasicConsumer(channel);
         consumer.ReceivedAsync += (_, delivery) => HandleAsync(channel, delivery, ct);
+
+        // Raised when the broker cancels the subscription, for example because the queue was deleted.
+        consumer.UnregisteredAsync += (_, _) =>
+        {
+            ended.TrySetResult();
+            return Task.CompletedTask;
+        };
         await channel.BasicConsumeAsync(ReconciliationTopology.Queue, autoAck: false, consumer, ct);
 
-        await Task.Delay(Timeout.Infinite, ct);
+        await ended.Task.WaitAsync(ct);
+        throw new InvalidOperationException("The broker ended the subscription or closed the channel.");
     }
 
     private async Task HandleAsync(IChannel channel, BasicDeliverEventArgs delivery, CancellationToken ct)
@@ -157,7 +185,7 @@ public sealed partial class JournalEntryPostedConsumer(
 
         try
         {
-            posted = JsonSerializer.Deserialize<JournalEntryPosted>(delivery.Body.Span, JsonSerializerOptions.Web);
+            posted = JsonSerializer.Deserialize<JournalEntryPosted>(delivery.Body.Span, EventJson);
         }
         catch (JsonException ex)
         {
@@ -165,8 +193,42 @@ public sealed partial class JournalEntryPostedConsumer(
             return false;
         }
 
-        reason = posted is null ? "Message body is null." : string.Empty;
-        return posted is not null;
+        if (posted is null)
+        {
+            reason = "Message body is null.";
+            return false;
+        }
+
+        if (InvalidContent(posted) is { } invalid)
+        {
+            reason = invalid;
+            posted = null;
+            return false;
+        }
+
+        reason = string.Empty;
+        return true;
+    }
+
+    // What the JSON reader cannot check: values that parse but break the contract (see PostedLine).
+    private static string? InvalidContent(JournalEntryPosted posted)
+    {
+        if (posted.JournalEntryId == Guid.Empty)
+        {
+            return "Event has no JournalEntryId.";
+        }
+
+        if (posted.Lines.Count == 0 || posted.Lines.Any(line => line is null))
+        {
+            return "Event has no lines, or a null line.";
+        }
+
+        if (posted.Lines.Any(line => line.Side is not ("Debit" or "Credit") || line.Amount <= 0m))
+        {
+            return "Event has a line with an unknown side or a non-positive amount.";
+        }
+
+        return null;
     }
 
     // Our own header, set when the message is republished. Missing, or of a type we never write, means none yet.
@@ -204,7 +266,7 @@ public sealed partial class JournalEntryPostedConsumer(
         await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false, ct);
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Reconciliation consumer could not connect, retrying in 5 seconds")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Reconciliation consumer could not connect or lost its subscription, retrying in 5 seconds")]
     private static partial void LogConnectFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Message {MessageId} failed, retry {Retry} in 5 seconds")]

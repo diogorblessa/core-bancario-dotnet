@@ -69,6 +69,13 @@ public sealed class ReconciliationFixture : IAsyncLifetime
     public Task<IConnection> ConnectToRabbitMqAsync(CancellationToken ct) =>
         new ConnectionFactory { Uri = new Uri(_rabbitMq.GetConnectionString()) }.CreateConnectionAsync(ct);
 
+    // Closes every client connection from the broker's side, as a broker restart does.
+    public async Task CloseRabbitMqConnectionsAsync(CancellationToken ct)
+    {
+        var result = await _rabbitMq.ExecAsync(["rabbitmqctl", "close_all_connections", "closed by test"], ct);
+        Assert.Equal(0, result.ExitCode);
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (_services is not null)

@@ -3,10 +3,13 @@ using System.Text.Json;
 
 using CoreBanking.Ledger.Contracts.Events;
 using CoreBanking.Ledger.Domain;
+using CoreBanking.Ledger.Infrastructure;
 using CoreBanking.Ledger.Infrastructure.Outbox;
+using CoreBanking.Ledger.Infrastructure.Persistence;
 using CoreBanking.Ledger.IntegrationTests.Infrastructure;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -138,6 +141,35 @@ public sealed class OutboxRelayTests(SqlServerFixture sqlServer, RabbitMqFixture
         Assert.Equal(expected, delivered);
     }
 
+    // The broker confirmed the message, but the relay stopped before saving ProcessedAt (here, the save fails). The
+    // message stays pending and goes out again with the same MessageId: at-least-once. The consumer's inbox, keyed
+    // by MessageId, is what keeps the second copy from being processed twice.
+    [Fact]
+    public async Task SaveFailsAfterPublish_SameMessageIdIsPublishedAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var connection = await rabbitMq.ConnectAsync(ct);
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
+        var queue = await BindQueueAsync(channel, ct);
+        await using var relay = CreateRelay(rabbitMq.ConnectionString);
+        await DrainAsync(relay, ct);
+
+        var entryId = (await DepositAsync(1, ct))[0];
+        await using (var failingServices = await ServicesWithFailingSaveAsync(ct))
+        await using (var crashing = CreateRelay(rabbitMq.ConnectionString, failingServices.GetRequiredService<IServiceScopeFactory>()))
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => crashing.PublishPendingAsync(ct));
+        }
+
+        var outbox = await OutboxMessageForAsync(entryId, ct);
+        Assert.Null(outbox.ProcessedAt);
+        await DrainAsync(relay, ct);
+
+        var deliveries = (await ReadAllAsync(channel, queue, ct)).Count(m => m.Properties.MessageId == outbox.Id.ToString());
+        Assert.Equal(2, deliveries);
+        Assert.NotNull((await OutboxMessageForAsync(entryId, ct)).ProcessedAt);
+    }
+
     // A relay inside the in-memory API would publish, or record failures, while these tests run.
     [Fact]
     public void ApiUnderTest_RunsNoCoreBankingHostedService()
@@ -147,8 +179,8 @@ public sealed class OutboxRelayTests(SqlServerFixture sqlServer, RabbitMqFixture
         Assert.DoesNotContain(hosted, s => s.GetType().Assembly.GetName().Name!.StartsWith("CoreBanking.", StringComparison.Ordinal));
     }
 
-    private OutboxRelay CreateRelay(string rabbitMqConnectionString) => new(
-        sqlServer.Scopes,
+    private OutboxRelay CreateRelay(string rabbitMqConnectionString, IServiceScopeFactory? scopes = null) => new(
+        scopes ?? sqlServer.Scopes,
         new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:RabbitMq"] = rabbitMqConnectionString })
             .Build(),
@@ -181,6 +213,30 @@ public sealed class OutboxRelayTests(SqlServerFixture sqlServer, RabbitMqFixture
         }
 
         return messages;
+    }
+
+    // The ledger module on the same database, with every save failing. The relay publishes, then cannot record it.
+    private async Task<ServiceProvider> ServicesWithFailingSaveAsync(CancellationToken ct)
+    {
+        await using var scope = sqlServer.CreateScope();
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Ledger"] = scope.Db.Database.GetConnectionString(),
+            })
+            .Build();
+
+        return new ServiceCollection()
+            .AddLedgerModule(configuration)
+            .ConfigureDbContext<LedgerDbContext>(options => options.AddInterceptors(new FailingSaveInterceptor()))
+            .BuildServiceProvider(validateScopes: true);
+    }
+
+    private sealed class FailingSaveInterceptor : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Simulated crash after publishing.");
     }
 
     // Deposits into one new account, one after another, and returns the entry ids in that order.

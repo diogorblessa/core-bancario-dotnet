@@ -124,6 +124,27 @@ public class StatementCsvParserTests
         Assert.Equal(2, lines.Count);
     }
 
+    // Every line is matched and stored on each upload. Above the limit the bank splits the file or asks for more.
+    [Fact]
+    public void LinesUpToTheLimit_AreAccepted()
+    {
+        var rows = Enumerable.Range(1, StatementCsvParser.MaxLines).Select(i => $"DEP-{i},2026-12-18,1.00");
+
+        Assert.Equal(StatementCsvParser.MaxLines, Parse([Header, .. rows]).Count);
+    }
+
+    [Fact]
+    public void LinesAboveTheLimit_AreRejected()
+    {
+        var rows = Enumerable.Range(1, StatementCsvParser.MaxLines + 1).Select(i => $"DEP-{i},2026-12-18,1.00");
+
+        var ex = Assert.Throws<StatementRejectedException>(() => Parse([Header, .. rows]));
+
+        Assert.Equal("statement.too_many_lines", ex.Code);
+        Assert.Equal("The statement has more than 50000 lines.", ex.Message);
+        Assert.Empty(ex.Errors);
+    }
+
     private static IReadOnlyList<StatementLine> Parse(params string[] fileLines) =>
         StatementCsvParser.Parse(new StringReader(string.Join("\n", fileLines)), Date);
 }

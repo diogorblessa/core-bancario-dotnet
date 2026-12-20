@@ -39,8 +39,8 @@ namespace CoreBanking.Reconciliation.Infrastructure.Persistence.Migrations
                     b.Property<string>("ExternalReference")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(100)");
+                        .HasColumnType("nvarchar(100)")
+                        .UseCollation("Latin1_General_100_BIN2");
 
                     b.Property<DateTimeOffset>("RecordedAt")
                         .HasColumnType("datetimeoffset");
@@ -49,8 +49,8 @@ namespace CoreBanking.Reconciliation.Infrastructure.Persistence.Migrations
 
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("JournalEntryId"), false);
 
-                    b.HasIndex("BookingDate")
-                        .HasDatabaseName("IX_LedgerItems_BookingDate");
+                    b.HasIndex("BookingDate", "ExternalReference")
+                        .HasDatabaseName("IX_LedgerItems_BookingDate_ExternalReference");
 
                     b.ToTable("LedgerItems", "reconciliation");
                 });
@@ -60,14 +60,13 @@ namespace CoreBanking.Reconciliation.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly>("Date")
                         .HasColumnType("date");
 
+                    b.Property<string>("ExternalReference")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
                     b.Property<int>("Position")
                         .HasColumnType("int");
-
-                    b.Property<string>("ExternalReference")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(100)");
 
                     b.Property<Guid?>("JournalEntryId")
                         .HasColumnType("uniqueidentifier");
@@ -86,7 +85,7 @@ namespace CoreBanking.Reconciliation.Infrastructure.Persistence.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(20)");
 
-                    b.HasKey("Date", "Position");
+                    b.HasKey("Date", "ExternalReference", "Position");
 
                     b.ToTable("ReconciliationResults", "reconciliation");
                 });
@@ -142,10 +141,13 @@ namespace CoreBanking.Reconciliation.Infrastructure.Persistence.Migrations
                             b1.Property<string>("ExternalReference")
                                 .IsRequired()
                                 .HasMaxLength(100)
-                                .IsUnicode(false)
-                                .HasColumnType("varchar(100)");
+                                .HasColumnType("nvarchar(100)")
+                                .UseCollation("Latin1_General_100_BIN2");
 
                             b1.HasKey("Date", "LineNumber");
+
+                            b1.HasIndex("Date", "ExternalReference")
+                                .HasDatabaseName("IX_StatementLines_StatementDate_ExternalReference");
 
                             b1.ToTable("StatementLines", "reconciliation");
 

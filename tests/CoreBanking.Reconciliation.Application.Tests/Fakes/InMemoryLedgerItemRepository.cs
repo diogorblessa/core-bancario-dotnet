@@ -11,4 +11,8 @@ public sealed class InMemoryLedgerItemRepository : ILedgerItemRepository
 
     public Task<IReadOnlyList<LedgerItem>> GetByDateAsync(DateOnly date, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<LedgerItem>>(Items.Where(i => i.BookingDate == date).ToList());
+
+    public Task<IReadOnlyList<LedgerItem>> GetByDateAndReferenceAsync(DateOnly date, string reference, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<LedgerItem>>(
+            Items.Where(i => i.BookingDate == date && string.Equals(i.ExternalReference, reference, StringComparison.Ordinal)).ToList());
 }

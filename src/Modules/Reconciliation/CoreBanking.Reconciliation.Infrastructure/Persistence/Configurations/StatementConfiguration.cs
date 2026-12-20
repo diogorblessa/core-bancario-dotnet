@@ -29,7 +29,12 @@ internal sealed class StatementConfiguration : IEntityTypeConfiguration<Statemen
 
             // The number comes from the file. Without this, EF Core would make the int part of the key an IDENTITY.
             lines.Property(l => l.LineNumber).ValueGeneratedNever();
-            lines.Property(l => l.ExternalReference).HasMaxLength(LedgerItem.MaxExternalReferenceLength).IsUnicode(false);
+            lines.Property(l => l.ExternalReference)
+                .HasMaxLength(LedgerItem.MaxExternalReferenceLength)
+                .UseCollation(ReconciliationDbContext.ReferenceCollation);
+
+            // A new ledger item reads only the lines of its reference.
+            lines.HasIndex(l => new { l.Date, l.ExternalReference }).HasDatabaseName("IX_StatementLines_StatementDate_ExternalReference");
         });
         builder.Navigation(s => s.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
