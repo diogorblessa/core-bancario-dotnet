@@ -51,6 +51,9 @@ public static class DependencyInjection
         services.AddScoped<GetAccountEntriesHandler>();
         services.AddScoped<GetAccountDayEntriesHandler>();
 
+        // Singleton: it opens a new scope for every attempt. Used by the HTTP API and by other modules' calls.
+        services.AddSingleton<IdempotentExecutor>();
+
         // Publishes the outbox every second. It opens a scope per cycle, because the DbContext is scoped.
         services.AddHostedService<OutboxRelay>();
 

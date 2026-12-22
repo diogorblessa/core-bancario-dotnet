@@ -15,7 +15,7 @@ public static class ReconciliationTopology
     // Messages that will not succeed: poison, permanent failures and transient ones out of attempts. Read by people.
     public const string DeadLetterQueue = "reconciliation.journal-entries.dlq";
 
-    // The first delivery and two retries, like the ledger's HandlerRunner.
+    // The first delivery and two retries, like the ledger's IdempotentExecutor.
     public const int MaxAttempts = 3;
 
     public static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(5);
