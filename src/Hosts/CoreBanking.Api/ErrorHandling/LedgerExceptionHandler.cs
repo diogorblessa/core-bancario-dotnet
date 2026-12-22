@@ -23,7 +23,7 @@ internal sealed partial class LedgerExceptionHandler(
             NotFoundException notFound =>
                 (StatusCodes.Status404NotFound, $"{JsonNamingPolicy.SnakeCaseLower.ConvertName(notFound.Resource)}.not_found"),
 
-            // Only reaches here after HandlerRunner used up its attempts.
+            // Only reaches here after IdempotentExecutor used up its attempts.
             ConcurrencyConflictException => (StatusCodes.Status409Conflict, "concurrency.conflict"),
 
             // A request without a Content-Type. A wrong one is rejected earlier, by routing (see Program.cs).

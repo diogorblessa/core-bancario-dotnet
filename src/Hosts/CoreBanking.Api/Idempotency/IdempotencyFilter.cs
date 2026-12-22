@@ -6,7 +6,7 @@ using CoreBanking.Ledger.Application.Idempotency;
 namespace CoreBanking.Api.Idempotency;
 
 // Runs on every write route. Checks the Idempotency-Key header and hashes the request. The lookup and the
-// saving of the response happen later, in HandlerRunner, inside each attempt's transaction.
+// saving of the response happen later, in the ledger's IdempotentExecutor, inside each attempt's transaction.
 internal sealed class IdempotencyFilter : IEndpointFilter
 {
     public const string KeyHeader = "Idempotency-Key";

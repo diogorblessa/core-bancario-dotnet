@@ -44,6 +44,21 @@ public class ModuleBoundaryTests
         Assert.True(result.IsSuccessful, FailingTypes(result));
     }
 
+    // DEBT-001: idempotency, the transaction and the retry live in the ledger module, so a caller without HTTP
+    // (the credit module) gets the same guarantee. The host's error handling only translates HTTP.
+    [Fact]
+    public void ApiErrorHandling_DoesNotUseLedgerPersistence()
+    {
+        var result = Types.InAssembly(Assembly.Load("CoreBanking.Api"))
+            .That()
+            .ResideInNamespace("CoreBanking.Api.ErrorHandling")
+            .ShouldNot()
+            .HaveDependencyOn("CoreBanking.Ledger.Infrastructure.Persistence")
+            .GetResult();
+
+        Assert.True(result.IsSuccessful, FailingTypes(result));
+    }
+
     private static string FailingTypes(NetArchTest.Rules.TestResult result) =>
         "Types crossing the module boundary: " + string.Join(", ", result.FailingTypeNames ?? []);
 }

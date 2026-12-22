@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CoreBanking.Ledger.Infrastructure.Persistence.Repositories;
 
 // The single calendar row comes from the migration seed. The lock hints only last beyond the read inside a
-// transaction, which the API opens for every write (HandlerRunner).
+// transaction, which IdempotentExecutor opens for every write.
 internal sealed class EfAccountingCalendarRepository(LedgerDbContext db) : IAccountingCalendarRepository
 {
     // HOLDLOCK keeps the shared lock until commit. Postings do not block each other (shared locks are compatible),

@@ -16,13 +16,13 @@ Os dois dados têm usos diferentes. O saldo é um por conta e muda a cada lança
 
 **As contas de cliente usam concorrência otimista; o calendário contábil usa bloqueio na leitura.**
 
-- **Conta:** coluna `rowversion`. O `UPDATE` do saldo confere a versão que foi lida. Se outra transação gravou antes, nenhuma linha é alterada, o EF lança `DbUpdateConcurrencyException`, que vira `ConcurrencyConflictException`, e o `HandlerRunner` repete a operação num escopo novo, relendo o saldo. Depois de 3 tentativas, a resposta é `409 concurrency.conflict`.
+- **Conta:** coluna `rowversion`. O `UPDATE` do saldo confere a versão que foi lida. Se outra transação gravou antes, nenhuma linha é alterada, o EF lança `DbUpdateConcurrencyException`, que vira `ConcurrencyConflictException`, e o `IdempotentExecutor` repete a operação num escopo novo, relendo o saldo. Depois de 3 tentativas, a resposta é `409 concurrency.conflict`.
 - **Calendário:** o lançamento lê a linha com `HOLDLOCK` (bloqueio compartilhado até o commit). O fechamento lê com `UPDLOCK, HOLDLOCK`. Com isso:
   - lançamentos não bloqueiam uns aos outros, porque bloqueios compartilhados são compatíveis;
   - o fechamento espera os lançamentos que já leram o calendário terminarem, e só então grava. Os lançamentos que chegam depois esperam o fechamento e, se a data cair no período fechado, recebem `422 entry.booking_date_in_closed_period`;
   - dois fechamentos entram em fila: o segundo encontra o período fechado (`422 period.already_closed`).
 
-Os bloqueios duram até o commit porque o `HandlerRunner` abre uma transação em toda escrita ([ADR 0007](0007-idempotencia-por-chave-na-mesma-transacao.md)).
+Os bloqueios duram até o commit porque o `IdempotentExecutor` abre uma transação em toda escrita ([ADR 0007](0007-idempotencia-por-chave-na-mesma-transacao.md)).
 
 ## Alternativas consideradas
 
@@ -39,5 +39,5 @@ Os bloqueios duram até o commit porque o `HandlerRunner` abre uma transação e
 - Nenhum lançamento é gravado num período fechado. O fechamento espera os lançamentos em andamento (milissegundos) e, enquanto espera, os lançamentos novos esperam por ele.
 - As dicas de bloqueio são do SQL Server. No PostgreSQL, os equivalentes seriam `SELECT ... FOR SHARE` e `SELECT ... FOR UPDATE`.
 - O banco roda com `READ_COMMITTED_SNAPSHOT` ligado. O EF Core liga essa opção quando ele mesmo cria o banco (fora do Azure SQL), e é isso que acontece nos testes e no migrator do compose. Com ela, leituras sem dica não esperam por bloqueios: leem a última versão confirmada da linha. As garantias desta decisão não dependem disso, porque a `rowversion` é conferida no `UPDATE` e as dicas `HOLDLOCK` e `UPDLOCK` pedem bloqueio explicitamente mesmo com o snapshot ligado. Num banco com a opção desligada, muda quanto as leituras esperam, não o resultado.
-- As dicas só seguram o bloqueio até o commit dentro de uma transação. Um caminho de escrita novo que não passe pelo `HandlerRunner` precisa abrir a sua.
+- As dicas só seguram o bloqueio até o commit dentro de uma transação. Um caminho de escrita novo que não passe pelo `IdempotentExecutor` precisa abrir a sua.
 - O deadlock (1205) continua sem repetição automática ([ADR 0007](0007-idempotencia-por-chave-na-mesma-transacao.md)). Os testes paralelos não mostraram nenhum. Se aparecer, o caminho é mapear o 1205 para `ConcurrencyConflictException` e deixar o retry repetir.

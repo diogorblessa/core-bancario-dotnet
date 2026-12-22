@@ -41,7 +41,7 @@ public sealed partial class PostingWorkflow(
         return new PostingResult(entry.Id);
     }
 
-    // Saved, not yet committed: the caller's transaction may still roll it back (see HandlerRunner's logs).
+    // Saved, not yet committed: the caller's transaction may still roll it back (see IdempotentExecutor's logs).
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Journal entry {JournalEntryId} saved for {BookingDate} (reference {ExternalReference}, reversal of {ReversalOf})")]
     private static partial void LogEntrySaved(

@@ -109,7 +109,7 @@ Como uma escrita é processada:
 sequenceDiagram
     participant C as Cliente
     participant F as IdempotencyFilter
-    participant R as HandlerRunner
+    participant R as IdempotentExecutor
     participant H as Handler + domínio
     participant DB as SQL Server (schema ledger)
 

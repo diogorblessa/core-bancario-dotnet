@@ -17,7 +17,8 @@ using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace CoreBanking.Api.Endpoints;
 
-// Writes need an Idempotency-Key and go through HandlerRunner (new scope, transaction and retry on each attempt).
+// Writes need an Idempotency-Key and go through HandlerRunner, which hands them to the ledger's IdempotentExecutor
+// (new scope, transaction and retry on each attempt).
 // Reads use the request's scope. Errors are exceptions, turned into ProblemDetails by LedgerExceptionHandler.
 public static class LedgerEndpoints
 {
