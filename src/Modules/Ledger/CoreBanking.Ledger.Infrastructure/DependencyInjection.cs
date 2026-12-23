@@ -9,10 +9,14 @@ using CoreBanking.Ledger.Application.Postings;
 using CoreBanking.Ledger.Application.Queries;
 using CoreBanking.Ledger.Application.Transfers;
 using CoreBanking.Ledger.Application.Withdrawals;
+using CoreBanking.Ledger.Contracts.Customers;
+using CoreBanking.Ledger.Contracts.Postings;
+using CoreBanking.Ledger.Infrastructure.Customers;
 using CoreBanking.Ledger.Infrastructure.Idempotency;
 using CoreBanking.Ledger.Infrastructure.Outbox;
 using CoreBanking.Ledger.Infrastructure.Persistence;
 using CoreBanking.Ledger.Infrastructure.Persistence.Repositories;
+using CoreBanking.Ledger.Infrastructure.Postings;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -44,15 +48,21 @@ public static class DependencyInjection
         services.AddScoped<WithdrawalHandler>();
         services.AddScoped<TransferHandler>();
         services.AddScoped<ReverseJournalEntryHandler>();
+        services.AddScoped<PostByCodesHandler>();
         services.AddScoped<CloseAccountHandler>();
         services.AddScoped<CloseAccountingPeriodHandler>();
         services.AddScoped<GetAccountingPeriodHandler>();
         services.AddScoped<GetBalanceHandler>();
+        services.AddScoped<GetBalanceByCodeHandler>();
         services.AddScoped<GetAccountEntriesHandler>();
         services.AddScoped<GetAccountDayEntriesHandler>();
 
         // Singleton: it opens a new scope for every attempt. Used by the HTTP API and by other modules' calls.
         services.AddSingleton<IdempotentExecutor>();
+
+        // What other modules may call: the interfaces in Ledger.Contracts.
+        services.AddSingleton<ILedgerPostingService, LedgerPostingService>();
+        services.AddScoped<ICustomerLookup, LedgerCustomerLookup>();
 
         // Publishes the outbox every second. It opens a scope per cycle, because the DbContext is scoped.
         services.AddHostedService<OutboxRelay>();

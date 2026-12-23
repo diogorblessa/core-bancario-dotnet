@@ -47,7 +47,7 @@ flowchart LR
 | 0 | Estrutura do repositório, CI, compose, ADRs iniciais | ✅ Concluída |
 | 1 | Ledger: partidas dobradas, idempotência, concorrência, períodos contábeis, outbox | ✅ Concluída |
 | 2 | Conciliação: RabbitMQ, outbox relay, retry, dead-letter, extração para serviço próprio | ✅ Concluída |
-| 3 | Crédito e relatório regulatório: Worker Service, validação, XML, upload para S3 | — |
+| 3 | Crédito e relatório regulatório: Worker Service, validação, XML, upload para S3 | 🚧 Em construção |
 | 4 | Frontend React + TypeScript e deploy curto na AWS | — |
 
 ## Como rodar
@@ -98,6 +98,7 @@ O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.htt
 | `GET /accounts/{id}/balance?asOf=yyyy-MM-dd` | Saldo hoje ou numa data passada | `200` com `balance` |
 | `GET /accounts/{id}/entries?page=1&pageSize=50` | Extrato paginado (até 200 por página) | `200` |
 | `GET /accounts/by-code/{code}/entries?date=yyyy-MM-dd` | Partidas de uma conta interna numa data contábil, paginadas como o extrato. É a fonte do gerador de extrato (conta `1.1.2`) | `200` |
+| `GET /accounts/by-code/{code}/balance?asOf=yyyy-MM-dd` | Saldo de uma conta interna, hoje ou numa data passada (por exemplo, `1.6.1`, empréstimos a receber) | `200` com `balance` |
 
 - **Data contábil:** depósito, saque, transferência e estorno aceitam `bookingDate`. Sem ele, vale a data de hoje no fuso de São Paulo. No estorno, o corpo inteiro é opcional. A data pode ser retroativa desde que o período esteja aberto ([ADR 0005](docs/adr/0005-data-contabil-com-fechamento-mensal.md)). O calendário começa em `2026-01` ([ADR 0009](docs/adr/0009-periodo-inicial-do-calendario-contabil.md)).
 - **Idempotência:** toda escrita do ledger exige o header `Idempotency-Key` (até 100 caracteres). Reenviar a mesma requisição com a mesma chave devolve a resposta gravada, com o header `Idempotent-Replayed: true`, e não lança de novo. A mesma chave com outro corpo ou outra rota é recusada. ([ADR 0007](docs/adr/0007-idempotencia-por-chave-na-mesma-transacao.md)).
@@ -238,7 +239,7 @@ Também vão para a DLQ, sem retry, os eventos recusados por regra de negócio: 
 | 400 | `idempotency.invalid_key` | Header com mais de um valor ou com mais de 100 caracteres |
 | 400 | `request.invalid` | JSON malformado, data inválida, número fora do intervalo do tipo ou campo obrigatório ausente no envio do extrato |
 | 404 | `request.route_not_found` | Rota inexistente |
-| 404 | `account.not_found`, `journal_entry.not_found` | Conta ou lançamento inexistente. Na rota por código, também uma conta de cliente |
+| 404 | `account.not_found`, `journal_entry.not_found` | Conta ou lançamento inexistente. Nas rotas por código, também uma conta de cliente |
 | 404 | `statement.not_found` | Conciliação de uma data sem extrato enviado |
 | 405 | `request.method_not_allowed` | Método HTTP que a rota não aceita |
 | 413 | `request.too_large` | Extrato com mais de 5 MB |
@@ -290,7 +291,7 @@ src/
 │  │  ├─ CoreBanking.Ledger.Domain
 │  │  ├─ CoreBanking.Ledger.Application
 │  │  ├─ CoreBanking.Ledger.Infrastructure      inclui o OutboxRelay
-│  │  └─ CoreBanking.Ledger.Contracts           inclui o evento publicado
+│  │  └─ CoreBanking.Ledger.Contracts           inclui o evento publicado e o serviço de lançamento
 │  └─ Reconciliation/
 │     ├─ CoreBanking.Reconciliation.Domain
 │     ├─ CoreBanking.Reconciliation.Application

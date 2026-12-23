@@ -95,6 +95,9 @@ GET {{baseUrl}}/accounts/{{ana.response.body.$.accountId}}/entries?page=1&pageSi
 POST {{baseUrl}}/journal-entries/{{transferencia.response.body.$.journalEntryId}}/reversal
 Idempotency-Key: exemplo-estorno-transferencia
 
+### Saldo da conta interna de empréstimos a receber: 0,00 (ainda não há empréstimos)
+GET {{baseUrl}}/accounts/by-code/1.6.1/balance
+
 ### Saldo do Bruno depois do estorno: 0,00
 GET {{baseUrl}}/accounts/{{bruno.response.body.$.accountId}}/balance
 
