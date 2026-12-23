@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 
 using CoreBanking.Ledger.Application.Postings;
+using CoreBanking.Ledger.Domain;
 using CoreBanking.Ledger.IntegrationTests.Infrastructure;
 
 using Microsoft.EntityFrameworkCore;
@@ -74,6 +75,52 @@ public sealed class PostingEndpointTests(SqlServerFixture fixture)
 
         var reversal = await AssertPostedAsync(response, ct);
         Assert.NotEqual(deposit.JournalEntryId, reversal.JournalEntryId);
+    }
+
+    [Fact]
+    public async Task Post_ReversalWithBookingDate_Returns201AndBooksOnDate()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var yesterday = LedgerClock.Today(TimeProvider.System).AddDays(-1);
+        var deposit = await DepositOnAsync(yesterday, ct);
+
+        var response = await _client.PostAsJsonAsync(
+            $"/journal-entries/{deposit.JournalEntryId}/reversal", new { bookingDate = yesterday }, ct);
+
+        var reversal = await AssertPostedAsync(response, ct);
+        Assert.Equal(yesterday, await BookingDateOfAsync(reversal.JournalEntryId, ct));
+    }
+
+    // No body and no Content-Type, as clients sent it before bookingDate existed.
+    [Fact]
+    public async Task Post_ReversalWithoutBody_BooksToday()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var today = LedgerClock.Today(TimeProvider.System);
+        var deposit = await DepositOnAsync(today.AddDays(-1), ct);
+
+        var response = await _client.PostAsync($"/journal-entries/{deposit.JournalEntryId}/reversal", null, ct);
+
+        var reversal = await AssertPostedAsync(response, ct);
+        Assert.Equal(today, await BookingDateOfAsync(reversal.JournalEntryId, ct));
+    }
+
+    private async Task<PostingResult> DepositOnAsync(DateOnly bookingDate, CancellationToken ct)
+    {
+        var customer = await _client.CreateCustomerAsync(ct);
+        var response = await _client.PostAsJsonAsync(
+            "/deposits",
+            new { accountId = customer.AccountId, amount = 100m, bookingDate, externalReference = "EXT-API" },
+            ct);
+
+        return await AssertPostedAsync(response, ct);
+    }
+
+    private async Task<DateOnly> BookingDateOfAsync(Guid entryId, CancellationToken ct)
+    {
+        await using var scope = fixture.CreateScope();
+
+        return (await scope.Entries.GetByIdAsync(entryId, ct))!.BookingDate;
     }
 
     private static async Task<PostingResult> AssertPostedAsync(HttpResponseMessage response, CancellationToken ct)

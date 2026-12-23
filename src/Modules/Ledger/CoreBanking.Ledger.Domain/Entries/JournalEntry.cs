@@ -46,6 +46,12 @@ public sealed class JournalEntry
             throw new DomainException("entry.cannot_reverse_reversal", "A reversal cannot be reversed.");
         }
 
+        if (bookingDate < BookingDate)
+        {
+            throw new DomainException(
+                "entry.reversal_before_original", $"The original entry is booked on {BookingDate:yyyy-MM-dd}.");
+        }
+
         var lines = _postings
             .Select(p => new PostingLine(p.AccountId, Opposite(p.Side), p.Amount))
             .ToList();

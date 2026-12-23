@@ -19,8 +19,9 @@ public sealed class ReverseJournalEntryHandler(
             throw new DomainException("entry.already_reversed", "Entry has already been reversed.");
         }
 
-        // The reversal is always booked today, even when the original is in a closed period.
-        var reversal = original.CreateReversal(LedgerClock.Today(time), time.GetUtcNow());
+        // Without a date the reversal is booked today, which works even when the original is in a closed period.
+        var bookingDate = command.BookingDate ?? LedgerClock.Today(time);
+        var reversal = original.CreateReversal(bookingDate, time.GetUtcNow());
 
         return await workflow.PostAsync(reversal, ct);
     }
