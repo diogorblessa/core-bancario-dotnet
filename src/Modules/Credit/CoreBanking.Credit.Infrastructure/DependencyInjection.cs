@@ -1,6 +1,8 @@
 using CoreBanking.Credit.Application.Abstractions;
+using CoreBanking.Credit.Application.Loans;
 using CoreBanking.Credit.Infrastructure.Persistence;
 using CoreBanking.Credit.Infrastructure.Persistence.Repositories;
+using CoreBanking.Credit.Infrastructure.Resending;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -20,6 +22,16 @@ public static class DependencyInjection
 
         services.AddScoped<ILoanContractRepository, EfLoanContractRepository>();
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.AddScoped<ILoanLock, SqlLoanLock>();
+
+        // ILedgerPostingService, ICustomerLookup and TimeProvider come from the host.
+        services.AddScoped<GrantLoanHandler>();
+        services.AddScoped<PayInstallmentHandler>();
+        services.AddScoped<ResendPendingPostingsHandler>();
+
+        // Finishes the postings left pending by a technical failure.
+        services.Configure<CreditOptions>(configuration.GetSection("Credit"));
+        services.AddHostedService<PendingPostingsResender>();
 
         return services;
     }
