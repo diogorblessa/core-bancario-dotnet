@@ -45,7 +45,7 @@ public sealed partial class ResendPendingPostingsHandler(
                     () => LoanPostings.PaymentKey(contract.Id, number, LoanPostings.PostingDate(pendingPayment)),
                     () => LoanPostings.Payment(contract, pendingPayment),
                     confirm: () => contract.ConfirmPayment(number, LoanPostings.PostingDate(pendingPayment)),
-                    cancel: () => contract.CancelPayment(number),
+                    cancel: _ => contract.CancelPayment(number),
                     redate: date => contract.RedatePayment(number, date),
                     ct),
                 _ => false,
@@ -57,12 +57,12 @@ public sealed partial class ResendPendingPostingsHandler(
         return posted;
     }
 
-    // key and request are functions because redating changes both.
+    // key and request are functions because redating changes both. cancel receives the ledger's error code.
     private async Task<bool> ResendAsync(
         Func<string> key,
         Func<LedgerPostingRequest> request,
         Action confirm,
-        Action cancel,
+        Action<string> cancel,
         Action<DateOnly> redate,
         CancellationToken ct)
     {
@@ -86,7 +86,7 @@ public sealed partial class ResendPendingPostingsHandler(
         catch (LedgerRejectedException ex)
         {
             LogRejected(logger, key(), ex.Code);
-            cancel();
+            cancel(ex.Code);
             await unitOfWork.SaveChangesAsync(ct);
 
             return false;

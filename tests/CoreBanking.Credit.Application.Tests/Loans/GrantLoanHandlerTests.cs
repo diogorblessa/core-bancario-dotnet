@@ -59,8 +59,26 @@ public sealed class GrantLoanHandlerTests
             () => _context.Grant.HandleAsync(LoanTestContext.GrantCommand(), Ct));
 
         Assert.Equal("entry.booking_date_in_closed_period", error.Code);
-        Assert.Equal(LoanStatus.Rejected, Assert.Single(_context.Contracts.Contracts).Status);
+        var contract = Assert.Single(_context.Contracts.Contracts);
+        Assert.Equal(LoanStatus.Rejected, contract.Status);
+        Assert.Equal("entry.booking_date_in_closed_period", contract.RejectionCode);
         Assert.Equal(2, _context.UnitOfWork.SaveChangesCalls);
+    }
+
+    // The same request gets the same answer, even if the first one never reached the client.
+    [Fact]
+    public async Task Grant_SameKeyAfterRejection_ThrowsSameCodeWithoutPosting()
+    {
+        _context.Ledger.FailNextWith(LoanTestContext.Rejected("account.closed"));
+        await Assert.ThrowsAsync<LedgerRejectedException>(
+            () => _context.Grant.HandleAsync(LoanTestContext.GrantCommand(), Ct));
+
+        var error = await Assert.ThrowsAsync<LedgerRejectedException>(
+            () => _context.Grant.HandleAsync(LoanTestContext.GrantCommand(), Ct));
+
+        Assert.Equal("account.closed", error.Code);
+        Assert.Single(_context.Ledger.Calls);
+        Assert.Single(_context.Contracts.Contracts);
     }
 
     [Fact]

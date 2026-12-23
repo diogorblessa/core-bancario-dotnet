@@ -39,6 +39,18 @@ public sealed class LoanContractPersistenceTests(CreditFixture fixture)
         Assert.Null(await QueryAsync(r => r.GetAsync(Guid.NewGuid(), Ct)));
 
     [Fact]
+    public async Task Save_Rejected_KeepsRejectionCode()
+    {
+        var rejected = NewContract();
+        rejected.RejectGrant("entry.booking_date_in_closed_period");
+        await SaveAsync(rejected);
+
+        var loaded = await QueryAsync(r => r.GetAsync(rejected.Id, Ct));
+
+        Assert.Equal("entry.booking_date_in_closed_period", loaded!.RejectionCode);
+    }
+
+    [Fact]
     public async Task ChangesToLoadedContract_AreSaved()
     {
         var contract = NewContract();
@@ -125,7 +137,7 @@ public sealed class LoanContractPersistenceTests(CreditFixture fixture)
         pendingPayment.StartPayment(1, 100.10m, GrantDate);
         var active = Granted(GrantDate);
         var rejected = NewContract();
-        rejected.RejectGrant();
+        rejected.RejectGrant("account.closed");
         await SaveAsync(pendingGrant, pendingPayment, active, rejected);
 
         var found = (await QueryAsync(r => r.GetWithPendingPostingsAsync(Ct))).Select(c => c.Id).ToList();
@@ -146,7 +158,7 @@ public sealed class LoanContractPersistenceTests(CreditFixture fixture)
         var grantedAfter = Granted(asOf.AddDays(1));
         var pending = NewContract(asOf);
         var rejected = NewContract(asOf);
-        rejected.RejectGrant();
+        rejected.RejectGrant("account.closed");
         await SaveAsync(grantedOnAsOf, grantedAfter, pending, rejected);
 
         var found = await QueryAsync(r => r.GetOutstandingAsync(asOf, 1, 50, Ct));
@@ -189,13 +201,14 @@ public sealed class LoanContractPersistenceTests(CreditFixture fixture)
         Assert.All(page1, c => Assert.Equal(2, c.Installments.Count));
     }
 
-    private static LoanContract NewContract(DateOnly? grantDate = null, string? key = null)
+    // The fixture's customer: GET /loans looks up every contract's customer in the ledger.
+    private LoanContract NewContract(DateOnly? grantDate = null, string? key = null)
     {
         var date = grantDate ?? GrantDate;
 
         return LoanContract.Create(
-            Guid.NewGuid(),
-            "4.1.1.000001",
+            fixture.Customer.CustomerId,
+            fixture.Customer.AccountCode,
             300.30m,
             date,
             [new ScheduledInstallment(date.AddMonths(1), 100.10m), new ScheduledInstallment(date.AddMonths(2), 200.20m)],
@@ -203,7 +216,7 @@ public sealed class LoanContractPersistenceTests(CreditFixture fixture)
             new string('a', 64));
     }
 
-    private static LoanContract Granted(DateOnly grantDate)
+    private LoanContract Granted(DateOnly grantDate)
     {
         var contract = NewContract(grantDate);
         contract.ConfirmGrant(grantDate);
@@ -211,7 +224,7 @@ public sealed class LoanContractPersistenceTests(CreditFixture fixture)
         return contract;
     }
 
-    private static LoanContract Settled(DateOnly grantDate, DateOnly lastPaymentOn)
+    private LoanContract Settled(DateOnly grantDate, DateOnly lastPaymentOn)
     {
         var contract = Granted(grantDate);
         contract.StartPayment(1, 100.10m, grantDate);

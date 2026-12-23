@@ -1,5 +1,12 @@
 using CoreBanking.Credit.Infrastructure.Persistence;
+using CoreBanking.Ledger.Application.Customers;
+using CoreBanking.Ledger.Contracts.Postings;
 using CoreBanking.Ledger.Infrastructure.Persistence;
+using CoreBanking.Ledger.IntegrationTests.Api;
+using CoreBanking.Ledger.IntegrationTests.Infrastructure;
+
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +25,10 @@ public sealed class CreditFixture : IAsyncLifetime
 
     private CreditApiFactory? _api;
 
+    private WebApplicationFactory<Program>? _unavailableLedgerApi;
+
+    private CustomerCreated? _customer;
+
     private CreditApiFactory Api => _api ?? throw new InvalidOperationException("Fixture not initialized.");
 
     public async ValueTask InitializeAsync()
@@ -32,10 +43,27 @@ public sealed class CreditFixture : IAsyncLifetime
         await using var scope = CreateScope();
         await scope.ServiceProvider.GetRequiredService<LedgerDbContext>().Database.MigrateAsync();
         await scope.ServiceProvider.GetRequiredService<CreditDbContext>().Database.MigrateAsync();
+
+        _customer = await scope.ServiceProvider.GetRequiredService<CreateCustomerHandler>()
+            .HandleAsync(new CreateCustomerCommand("Cliente Fixture", TestCpf.Next()), CancellationToken.None);
     }
+
+    // A ledger customer for tests that save contracts directly. Every contract must have one, as in production.
+    public CustomerCreated Customer => _customer ?? throw new InvalidOperationException("Fixture not initialized.");
 
     // The API's own services. Each scope has its own DbContext, like one HTTP request.
     public AsyncServiceScope CreateScope() => Api.Services.CreateAsyncScope();
+
+    // Every POST from this client gets a new Idempotency-Key unless the test sets one.
+    public HttpClient CreateApiClient() => Api.CreateDefaultClient(new IdempotencyKeyHandler());
+
+    public HttpClient CreateApiClientWithoutKeys() => Api.CreateClient();
+
+    // Another instance of the API, on the same database, where every credit call to the ledger fails with a timeout.
+    public HttpClient CreateApiClientWithLedgerUnavailable() =>
+        (_unavailableLedgerApi ??= Api.WithWebHostBuilder(builder => builder.ConfigureTestServices(
+            services => services.AddScoped<ILedgerPostingService, UnavailableLedger>())))
+        .CreateDefaultClient(new IdempotencyKeyHandler());
 
     public async ValueTask DisposeAsync()
     {
@@ -45,5 +73,11 @@ public sealed class CreditFixture : IAsyncLifetime
         }
 
         await _container.DisposeAsync();
+    }
+
+    private sealed class UnavailableLedger : ILedgerPostingService
+    {
+        public Task<LedgerPostingResult> PostAsync(LedgerPostingRequest request, string idempotencyKey, CancellationToken ct) =>
+            Task.FromException<LedgerPostingResult>(new TimeoutException("Ledger unavailable."));
     }
 }

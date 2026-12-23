@@ -28,6 +28,7 @@ public class LoanContractTests
         Assert.Null(loan.GrantDate);
         Assert.Equal(LoanStatus.PendingGrant, loan.Status);
         Assert.Equal("key-1", loan.RequestKey);
+        Assert.Null(loan.RejectionCode);
         Assert.Equal("hash-1", loan.RequestHash);
         Assert.Equal([1, 2, 3], loan.Installments.Select(i => i.Number));
         Assert.Equal(Schedule, loan.Installments.Select(i => new ScheduledInstallment(i.DueDate, i.Amount)));
@@ -104,13 +105,14 @@ public class LoanContractTests
     }
 
     [Fact]
-    public void RejectGrant_SetsRejected()
+    public void RejectGrant_SetsRejectedAndKeepsCode()
     {
         var loan = PendingLoan();
 
-        loan.RejectGrant();
+        loan.RejectGrant("account.closed");
 
         Assert.Equal(LoanStatus.Rejected, loan.Status);
+        Assert.Equal("account.closed", loan.RejectionCode);
         Assert.Null(loan.GrantDate);
     }
 
@@ -119,7 +121,7 @@ public class LoanContractTests
     {
         var loan = ActiveLoan();
 
-        AssertRejected("loan.not_pending_grant", loan.RejectGrant);
+        AssertRejected("loan.not_pending_grant", () => loan.RejectGrant("account.closed"));
     }
 
     [Fact]
@@ -296,7 +298,7 @@ public class LoanContractTests
     {
         var pending = PendingLoan();
         var rejected = PendingLoan();
-        rejected.RejectGrant();
+        rejected.RejectGrant("account.closed");
         var active = ActiveLoan();
 
         Assert.Equal(0m, pending.OutstandingAt(GrantDate));

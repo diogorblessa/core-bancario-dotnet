@@ -25,6 +25,9 @@ public sealed class LoanContract
 
     public LoanStatus Status { get; private set; }
 
+    // The ledger's error code when it refused the grant, so a repeat of the request gets the same answer.
+    public string? RejectionCode { get; private set; }
+
     public string RequestKey { get; private set; } = string.Empty;
 
     public string RequestHash { get; private set; } = string.Empty;
@@ -100,10 +103,11 @@ public sealed class LoanContract
         Status = LoanStatus.Active;
     }
 
-    public void RejectGrant()
+    public void RejectGrant(string code)
     {
         EnsurePendingGrant();
         Status = LoanStatus.Rejected;
+        RejectionCode = code;
     }
 
     public void RedateGrant(DateOnly newDate)
