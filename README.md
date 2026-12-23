@@ -47,7 +47,7 @@ flowchart LR
 | 0 | Estrutura do repositório, CI, compose, ADRs iniciais | ✅ Concluída |
 | 1 | Ledger: partidas dobradas, idempotência, concorrência, períodos contábeis, outbox | ✅ Concluída |
 | 2 | Conciliação: RabbitMQ, outbox relay, retry, dead-letter, extração para serviço próprio | ✅ Concluída |
-| 3 | Crédito e relatório regulatório: Worker Service, validação, XML, upload para S3 | — |
+| 3 | Crédito e relatório regulatório: Worker Service, validação, XML, upload para S3 | 🚧 Em construção |
 | 4 | Frontend React + TypeScript e deploy curto na AWS | — |
 
 ## Como rodar
