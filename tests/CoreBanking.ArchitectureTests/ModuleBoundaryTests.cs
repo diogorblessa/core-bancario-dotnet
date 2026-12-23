@@ -28,15 +28,60 @@ public class ModuleBoundaryTests
     }
 
     [Theory]
+    [InlineData("CoreBanking.Reconciliation.Domain")]
+    [InlineData("CoreBanking.Reconciliation.Application")]
+    [InlineData("CoreBanking.Reconciliation.Infrastructure")]
+    [InlineData("CoreBanking.Reconciliation.Contracts")]
+    [InlineData("CoreBanking.Reconciliation.Service")]
+    public void ReconciliationAssemblies_DoNotDependOnCredit(string assemblyName)
+    {
+        var result = Types.InAssembly(Assembly.Load(assemblyName))
+            .ShouldNot()
+            .HaveDependencyOn("CoreBanking.Credit")
+            .GetResult();
+
+        Assert.True(result.IsSuccessful, FailingTypes(result));
+    }
+
+    [Theory]
+    [InlineData("CoreBanking.Credit.Domain")]
+    [InlineData("CoreBanking.Credit.Application")]
+    [InlineData("CoreBanking.Credit.Infrastructure")]
+    [InlineData("CoreBanking.Credit.Contracts")]
+    public void CreditAssemblies_DependOnlyOnLedgerContracts(string assemblyName)
+    {
+        var result = Types.InAssembly(Assembly.Load(assemblyName))
+            .ShouldNot()
+            .HaveDependencyOnAny(
+                "CoreBanking.Ledger.Domain",
+                "CoreBanking.Ledger.Application",
+                "CoreBanking.Ledger.Infrastructure",
+                "CoreBanking.Reconciliation")
+            .GetResult();
+
+        Assert.True(result.IsSuccessful, FailingTypes(result));
+    }
+
+    [Theory]
     [InlineData("CoreBanking.Ledger.Domain")]
     [InlineData("CoreBanking.Ledger.Application")]
     [InlineData("CoreBanking.Ledger.Infrastructure")]
     [InlineData("CoreBanking.Ledger.Contracts")]
-    // The ledger's host: since the extraction it no longer hosts the reconciliation.
-    [InlineData("CoreBanking.Api")]
-    public void LedgerAssemblies_DoNotDependOnReconciliation(string assemblyName)
+    public void LedgerAssemblies_DoNotDependOnOtherModules(string assemblyName)
     {
         var result = Types.InAssembly(Assembly.Load(assemblyName))
+            .ShouldNot()
+            .HaveDependencyOnAny("CoreBanking.Reconciliation", "CoreBanking.Credit")
+            .GetResult();
+
+        Assert.True(result.IsSuccessful, FailingTypes(result));
+    }
+
+    // The API hosts the ledger and the credit module. Since the extraction it no longer hosts the reconciliation.
+    [Fact]
+    public void Api_DoesNotDependOnReconciliation()
+    {
+        var result = Types.InAssembly(Assembly.Load("CoreBanking.Api"))
             .ShouldNot()
             .HaveDependencyOn("CoreBanking.Reconciliation")
             .GetResult();
