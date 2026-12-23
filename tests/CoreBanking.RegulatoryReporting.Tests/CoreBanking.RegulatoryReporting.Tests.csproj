@@ -10,14 +10,25 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\CoreBanking.Ledger.IntegrationTests\Infrastructure\TestCpf.cs" Link="EndToEnd\TestCpf.cs" />
+    <Compile Include="..\CoreBanking.Ledger.IntegrationTests\Api\IdempotencyKeyHandler.cs" Link="EndToEnd\IdempotencyKeyHandler.cs" />
+    <Compile Include="..\CoreBanking.Ledger.IntegrationTests\Api\LedgerApiCalls.cs" Link="EndToEnd\LedgerApiCalls.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="AWSSDK.S3" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
     <PackageReference Include="Testcontainers" />
+    <PackageReference Include="Testcontainers.MsSql" />
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Hosts\CoreBanking.Api\CoreBanking.Api.csproj" />
     <ProjectReference Include="..\..\src\Hosts\CoreBanking.RegulatoryReporting.Worker\CoreBanking.RegulatoryReporting.Worker.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Credit\CoreBanking.Credit.Infrastructure\CoreBanking.Credit.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Ledger\CoreBanking.Ledger.Infrastructure\CoreBanking.Ledger.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>
