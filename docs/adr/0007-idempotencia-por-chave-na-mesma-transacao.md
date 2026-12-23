@@ -44,7 +44,7 @@ Três situações precisam de resposta clara:
 - Cópias simultâneas recebem a mesma resposta e só uma executa. Os testes cobrem depósito, cadastro de cliente e encerramento de conta em paralelo.
 - A transação agora cobre a busca da chave, a operação e a gravação do registro, então os bloqueios duram mais do que um único `SaveChanges`. Deadlocks (erro 1205) ainda não são repetidos automaticamente e viram `500`. Os testes de concorrência da Tarefa 13 vão mostrar se isso precisa ser tratado.
 - A trava depende do SQL Server (`sp_getapplock`). Trocar de banco exigiria outro mecanismo, por exemplo `pg_advisory_xact_lock` no PostgreSQL.
-- Um registro só vale enquanto está dentro da retenção (seção abaixo). Depois disso, a mesma chave executa a operação de novo.
+- Um registro de chave HTTP só vale enquanto está dentro da retenção (seção abaixo). Depois disso, a mesma chave executa a operação de novo.
 - A chave é global, não por cliente. Quando a API tiver autenticação, a chave deve ser combinada com o cliente autenticado.
 
 ## Retenção
@@ -59,6 +59,17 @@ Três situações precisam de resposta clara:
 - Uma falha na limpeza vai para o log e não derruba a API. A próxima rodada tenta de novo.
 - Com mais de uma instância da API, cada uma roda a sua limpeza. Dois `DELETE` sobre as mesmas linhas não causam erro: o segundo apaga zero linhas.
 - O registro não guarda dado contábil. O lançamento e o evento do outbox continuam no banco depois que a chave é apagada.
+
+## Chaves de outros módulos
+
+*Acrescentado em 2026-12-22, na fase 3.*
+
+**As chaves que chegam por `ILedgerPostingService` são gravadas com o prefixo `module:` e não expiram.** As regras de 7 dias da seção anterior valem só para as chaves HTTP.
+
+- **Por que não expiram:** um módulo pode reenviar um lançamento cuja resposta se perdeu depois de dias parado. Se o registro já tivesse sido apagado, o reenvio lançaria de novo. O `IdempotencyCleanup` ignora as chaves com o prefixo.
+- **Por que o prefixo:** as chaves HTTP e as dos módulos ficam na mesma tabela. Sem separação, um cliente HTTP que usasse antes a chave de um pagamento faria o ledger recusar esse pagamento com `idempotency.key_reuse_mismatch`. O `IdempotencyFilter` recusa o prefixo (`400 idempotency.invalid_key`).
+- **Custo:** um registro permanente por lançamento de módulo, e 7 dos 100 caracteres da chave. A limpeza também relê, a cada rodada, os registros de módulo com mais de 7 dias. Se esse volume pesar, um índice filtrado resolve.
+- **Alternativas:** desistir do reenvio antes de 7 dias criaria um estado de ajuste manual. Procurar o lançamento pela referência externa antes de reenviar seria um segundo mecanismo, sem a garantia da trava e da chave primária. Uma coluna de origem na chave primária teria o mesmo efeito do prefixo, com uma migration a mais.
 
 ## Exceção: upload do extrato
 
