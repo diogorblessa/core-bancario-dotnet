@@ -147,8 +147,9 @@ services:
     image: floci/floci:2.7.0
     environment:
       FLOCI_STORAGE_MODE: persistent
+    # Loopback only: Floci accepts any credentials, so on 0.0.0.0 anyone on the network could read the bucket.
     ports:
-      - "4566:4566"
+      - "127.0.0.1:4566:4566"
     volumes:
       - floci-data:/app/data
 
