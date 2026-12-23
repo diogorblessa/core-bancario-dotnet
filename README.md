@@ -311,7 +311,8 @@ src/
 │     └─ CoreBanking.Reconciliation.Contracts
 └─ Hosts/                      processos executáveis
    ├─ CoreBanking.Api          monolito modular (ledger)
-   └─ CoreBanking.Reconciliation.Service   serviço de conciliação (ADR 0011)
+   ├─ CoreBanking.Reconciliation.Service   serviço de conciliação (ADR 0011)
+   └─ CoreBanking.RegulatoryReporting.Worker  relatório regulatório, só por HTTP
 tools/
 ├─ CoreBanking.PortfolioSeeder     gera a carteira de crédito fictícia pela API
 └─ CoreBanking.StatementGenerator  gera o extrato fictício a partir do ledger
@@ -323,6 +324,7 @@ tests/
 ├─ CoreBanking.Reconciliation.Domain.Tests
 ├─ CoreBanking.Reconciliation.Application.Tests
 ├─ CoreBanking.Reconciliation.IntegrationTests  inclui o teste de ponta a ponta
+├─ CoreBanking.RegulatoryReporting.Tests
 ├─ CoreBanking.PortfolioSeeder.Tests
 └─ CoreBanking.StatementGenerator.Tests
 docs/adr/                      decisões de arquitetura

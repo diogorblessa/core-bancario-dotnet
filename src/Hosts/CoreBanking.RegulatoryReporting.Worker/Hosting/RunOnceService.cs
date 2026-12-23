@@ -1,0 +1,51 @@
+using CoreBanking.RegulatoryReporting.Worker.Reporting;
+
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace CoreBanking.RegulatoryReporting.Worker.Hosting;
+
+// --reference-date: one report, then the process ends. The exit code is what an external scheduler (cron, Kubernetes
+// CronJob, EventBridge) reads: 0 when the report went out, 1 otherwise.
+public sealed partial class RunOnceService(
+    string referenceDateText, IServiceScopeFactory scopes, IHostApplicationLifetime lifetime, ILogger<RunOnceService> logger)
+    : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        // 1 until the job succeeds, so a Ctrl+C in the middle does not end with 0.
+        Environment.ExitCode = 1;
+        try
+        {
+            var referenceDate = ReferenceDate.Parse(referenceDateText);
+
+            await using var scope = scopes.CreateAsyncScope();
+            var outcome = await scope.ServiceProvider.GetRequiredService<ReportJob>().RunAsync(referenceDate, stoppingToken);
+            if (outcome.Succeeded)
+            {
+                Environment.ExitCode = 0;
+            }
+        }
+        catch (ArgumentException ex)
+        {
+            LogInvalidReferenceDate(logger, ex.Message);
+        }
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+        {
+            // An exception that escapes ExecuteAsync is logged by the host, but the exit code would depend on the host's
+            // settings. Logged here, the code stays 1.
+            LogRunFailed(logger, ex);
+        }
+        finally
+        {
+            lifetime.StopApplication();
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Invalid --reference-date: {Reason}")]
+    private static partial void LogInvalidReferenceDate(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Report run failed")]
+    private static partial void LogRunFailed(ILogger logger, Exception exception);
+}

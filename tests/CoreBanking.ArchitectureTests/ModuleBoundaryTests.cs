@@ -89,6 +89,18 @@ public class ModuleBoundaryTests
         Assert.True(result.IsSuccessful, FailingTypes(result));
     }
 
+    // The regulatory worker is a separate process that knows the core only through the API's HTTP endpoints.
+    [Fact]
+    public void RegulatoryWorker_DoesNotDependOnModules()
+    {
+        var result = Types.InAssembly(Assembly.Load("CoreBanking.RegulatoryReporting.Worker"))
+            .ShouldNot()
+            .HaveDependencyOnAny("CoreBanking.Ledger", "CoreBanking.Credit", "CoreBanking.Reconciliation")
+            .GetResult();
+
+        Assert.True(result.IsSuccessful, FailingTypes(result));
+    }
+
     // DEBT-001: idempotency, the transaction and the retry live in the ledger module, so a caller without HTTP
     // (the credit module) gets the same guarantee. The host's error handling only translates HTTP.
     [Fact]
