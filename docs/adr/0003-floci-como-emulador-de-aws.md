@@ -15,6 +15,7 @@ Usaremos o **Floci** (licença MIT, sem conta e sem token) como emulador de AWS,
 
 - O código usa apenas o SDK oficial (`AWSSDK.S3`). O endereço do serviço (`S3:ServiceUrl`, por exemplo `http://floci:4566`) e o `ForcePathStyle` vêm de configuração.
 - O bucket é criado por um container de inicialização com o AWS CLI, não pela aplicação, como seria na AWS real.
+- O Floci guarda o estado em memória por padrão. No compose, `FLOCI_STORAGE_MODE=persistent` e um volume mantêm os objetos entre reinícios.
 
 ## Alternativas consideradas
 
@@ -26,6 +27,6 @@ Usaremos o **Floci** (licença MIT, sem conta e sem token) como emulador de AWS,
 ## Consequências
 
 - Clonar e subir funciona sem conta, localmente e no CI.
-- O Floci é um projeto novo (1.x), com risco de bugs ou de mudanças de comportamento. A versão fixada e o uso do SDK oficial, com o endpoint em configuração, tornam a troca de emulador uma mudança de configuração, sem alterar código.
+- O Floci é um projeto novo (2.x em dezembro de 2026, com versões a cada 15 dias), com risco de bugs ou de mudanças de comportamento. A versão fixada e o uso do SDK oficial, com o endpoint em configuração, tornam a troca de emulador uma mudança de configuração, sem alterar código.
 - Emuladores não reproduzem tudo da AWS real (permissões IAM, mensagens de erro, consistência). O deploy curto da fase 4 valida o comportamento real.
 - Rever esta decisão se o Floci for descontinuado ou se a fase 4 precisar de serviços que ele não emula bem.

@@ -33,7 +33,8 @@ jobs:
       - name: Docker build
         run: docker compose build
 
-      # Same flow as a fresh clone: database, broker, the migrators, the API and the reconciliation service.
+      # Same flow as a fresh clone: database, broker, the migrators, the API, the reconciliation service and Floci
+      # with its bucket (--wait also waits for floci-init to exit with 0).
       # curl retries while each host starts.
       - name: Compose smoke test
         run: |

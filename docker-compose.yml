@@ -141,6 +141,34 @@ services:
       reconciliation-migrator:
         condition: service_completed_successfully
 
+  # AWS emulator (S3) for the regulatory reports. "persistent" writes every change to the volume; the default,
+  # "memory", loses the objects on restart. The image has its own healthcheck.
+  floci:
+    image: floci/floci:2.7.0
+    environment:
+      FLOCI_STORAGE_MODE: persistent
+    # Loopback only: Floci accepts any credentials, so on 0.0.0.0 anyone on the network could read the bucket.
+    ports:
+      - "127.0.0.1:4566:4566"
+    volumes:
+      - floci-data:/app/data
+
+  # Runs once: creates the reports bucket if it is missing and exits with code 0. The credentials are fake: Floci
+  # accepts any non-empty pair.
+  floci-init:
+    image: amazon/aws-cli:2.44.7
+    environment:
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ENDPOINT_URL: http://floci:4566
+    entrypoint: ["sh", "-c"]
+    command:
+      - aws s3api head-bucket --bucket regulatory-reports 2>/dev/null || aws s3 mb s3://regulatory-reports
+    depends_on:
+      floci:
+        condition: service_healthy
+
   # The regulatory report. Without arguments it runs on a daily schedule; for one run that exits with 0 or 1:
   # docker compose run --rm regulatory-worker --reference-date 2026-10-31
   regulatory-worker:
@@ -152,7 +180,10 @@ services:
     depends_on:
       api:
         condition: service_healthy
+      floci-init:
+        condition: service_completed_successfully
 
 volumes:
   sqlserver-data:
   rabbitmq-data:
+  floci-data:
