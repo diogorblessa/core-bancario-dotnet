@@ -3,6 +3,7 @@
   <Folder Name="/src/Hosts/">
     <Project Path="src/Hosts/CoreBanking.Api/CoreBanking.Api.csproj" />
     <Project Path="src/Hosts/CoreBanking.Reconciliation.Service/CoreBanking.Reconciliation.Service.csproj" />
+    <Project Path="src/Hosts/CoreBanking.RegulatoryReporting.Worker/CoreBanking.RegulatoryReporting.Worker.csproj" />
   </Folder>
   <Folder Name="/src/Modules/" />
   <Folder Name="/src/Modules/Credit/">
@@ -35,6 +36,7 @@
     <Project Path="tests/CoreBanking.Reconciliation.Application.Tests/CoreBanking.Reconciliation.Application.Tests.csproj" />
     <Project Path="tests/CoreBanking.Reconciliation.Domain.Tests/CoreBanking.Reconciliation.Domain.Tests.csproj" />
     <Project Path="tests/CoreBanking.Reconciliation.IntegrationTests/CoreBanking.Reconciliation.IntegrationTests.csproj" />
+    <Project Path="tests/CoreBanking.RegulatoryReporting.Tests/CoreBanking.RegulatoryReporting.Tests.csproj" />
     <Project Path="tests/CoreBanking.StatementGenerator.Tests/CoreBanking.StatementGenerator.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">

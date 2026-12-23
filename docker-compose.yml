@@ -141,6 +141,18 @@ services:
       reconciliation-migrator:
         condition: service_completed_successfully
 
+  # The regulatory report. Without arguments it runs on a daily schedule; for one run that exits with 0 or 1:
+  # docker compose run --rm regulatory-worker --reference-date 2026-10-31
+  regulatory-worker:
+    build:
+      context: .
+      dockerfile: src/Hosts/CoreBanking.RegulatoryReporting.Worker/Dockerfile
+    environment:
+      CoreBankingApi__BaseUrl: http://api:8080
+    depends_on:
+      api:
+        condition: service_healthy
+
 volumes:
   sqlserver-data:
   rabbitmq-data:
