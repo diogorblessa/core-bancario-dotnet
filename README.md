@@ -99,7 +99,7 @@ O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.htt
 | `GET /accounts/{id}/entries?page=1&pageSize=50` | Extrato paginado (até 200 por página) | `200` |
 | `GET /accounts/by-code/{code}/entries?date=yyyy-MM-dd` | Partidas de uma conta interna numa data contábil, paginadas como o extrato. É a fonte do gerador de extrato (conta `1.1.2`) | `200` |
 
-- **Data contábil:** depósito, saque e transferência aceitam `bookingDate`. Sem ele, vale a data de hoje no fuso de São Paulo. A data pode ser retroativa desde que o período esteja aberto ([ADR 0005](docs/adr/0005-data-contabil-com-fechamento-mensal.md)). O calendário começa em `2026-01` ([ADR 0009](docs/adr/0009-periodo-inicial-do-calendario-contabil.md)).
+- **Data contábil:** depósito, saque, transferência e estorno aceitam `bookingDate`. Sem ele, vale a data de hoje no fuso de São Paulo. No estorno, o corpo inteiro é opcional. A data pode ser retroativa desde que o período esteja aberto ([ADR 0005](docs/adr/0005-data-contabil-com-fechamento-mensal.md)). O calendário começa em `2026-01` ([ADR 0009](docs/adr/0009-periodo-inicial-do-calendario-contabil.md)).
 - **Idempotência:** toda escrita do ledger exige o header `Idempotency-Key` (até 100 caracteres). Reenviar a mesma requisição com a mesma chave devolve a resposta gravada, com o header `Idempotent-Replayed: true`, e não lança de novo. A mesma chave com outro corpo ou outra rota é recusada. ([ADR 0007](docs/adr/0007-idempotencia-por-chave-na-mesma-transacao.md)).
 - **Concorrência:** duas operações na mesma conta ao mesmo tempo não sobrescrevem o saldo uma da outra. A perdedora é repetida automaticamente, até 3 tentativas, e só então a API responde `409` ([ADR 0008](docs/adr/0008-concorrencia-otimista-nas-contas-e-bloqueio-no-calendario.md)).
 
@@ -229,7 +229,7 @@ Também vão para a DLQ, sem retry, os eventos recusados por regra de negócio: 
 
 - **Partidas dobradas:** todo lançamento tem ao menos duas partidas e a soma dos débitos é igual à dos créditos. Um depósito debita a conta de liquidação (`1.1.2`, ativo) e credita a conta do cliente (`4.1.1.NNNNNN`, passivo).
 - **Saldo:** só as contas de cliente guardam saldo, e ele nunca fica negativo. O saldo numa data é sempre recalculado a partir das partidas ([ADR 0006](docs/adr/0006-saldo-armazenado-so-em-contas-de-cliente.md)).
-- **Estorno:** não apaga nada. Gera um lançamento novo, com os lados invertidos. Cada lançamento pode ser estornado uma vez, e um estorno não pode ser estornado.
+- **Estorno:** não apaga nada. Gera um lançamento novo, com os lados invertidos. Cada lançamento pode ser estornado uma vez, e um estorno não pode ser estornado. A data do estorno não pode ser anterior à do original.
 - **Períodos:** fecham em ordem, a partir de `2026-01`, e só depois de terminados. Nenhum lançamento entra num período fechado.
 
 | HTTP | Código | Quando |
@@ -257,6 +257,7 @@ Também vão para a DLQ, sem retry, os eventos recusados por regra de negócio: 
 | 422 | `entry.booking_date_before_calendar_start` | Data contábil antes de `2026-01-01` |
 | 422 | `entry.booking_date_in_closed_period` | Data contábil num período fechado |
 | 422 | `entry.already_reversed`, `entry.cannot_reverse_reversal` | Estorno repetido, ou estorno de um estorno |
+| 422 | `entry.reversal_before_original` | Estorno com data contábil anterior à do lançamento original |
 | 422 | `account.insufficient_balance` | Saque ou transferência maior que o saldo |
 | 422 | `account.closed` | Lançamento numa conta encerrada |
 | 422 | `account.not_customer_account` | Operação de cliente numa conta interna |

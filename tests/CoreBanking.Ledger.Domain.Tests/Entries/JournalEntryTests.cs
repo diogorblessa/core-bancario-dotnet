@@ -216,6 +216,24 @@ public class JournalEntryTests
         Assert.Equal("entry.cannot_reverse_reversal", ex.Code);
     }
 
+    [Fact]
+    public void CreateReversal_BeforeOriginalBookingDate_Throws()
+    {
+        var original = CreateDeposit(100m);
+
+        var ex = Assert.Throws<DomainException>(() => original.CreateReversal(BookingDate.AddDays(-1), RecordedAt));
+
+        Assert.Equal("entry.reversal_before_original", ex.Code);
+    }
+
+    [Fact]
+    public void CreateReversal_OnOriginalBookingDate_IsAllowed()
+    {
+        var reversal = CreateDeposit(100m).CreateReversal(BookingDate, RecordedAt);
+
+        Assert.Equal(BookingDate, reversal.BookingDate);
+    }
+
     // The ledger stores amounts as decimal(19,2): anything larger is refused before it reaches the database.
     [Fact]
     public void Create_AmountAboveMaxStored_Throws()

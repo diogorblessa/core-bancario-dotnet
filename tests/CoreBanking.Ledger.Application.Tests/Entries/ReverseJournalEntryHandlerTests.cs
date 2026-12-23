@@ -20,7 +20,7 @@ public class ReverseJournalEntryHandlerTests
         var customer = _ctx.OpenCustomerAccount("4.1.1.000001");
         var deposit = await _ctx.DepositAsync(customer, 100m);
 
-        var result = await Handler().HandleAsync(new ReverseJournalEntryCommand(deposit.JournalEntryId), Ct);
+        var result = await Handler().HandleAsync(new ReverseJournalEntryCommand(deposit.JournalEntryId, BookingDate: null), Ct);
 
         Assert.Equal(Money.Zero, customer.CurrentBalance);
         var reversal = Assert.Single(_ctx.Entries.Entries, e => e.Id == result.JournalEntryId);
@@ -32,10 +32,10 @@ public class ReverseJournalEntryHandlerTests
     {
         var customer = _ctx.OpenCustomerAccount("4.1.1.000001");
         var deposit = await _ctx.DepositAsync(customer, 100m);
-        await Handler().HandleAsync(new ReverseJournalEntryCommand(deposit.JournalEntryId), Ct);
+        await Handler().HandleAsync(new ReverseJournalEntryCommand(deposit.JournalEntryId, BookingDate: null), Ct);
 
         var ex = await Assert.ThrowsAsync<DomainException>(
-            () => Handler().HandleAsync(new ReverseJournalEntryCommand(deposit.JournalEntryId), Ct));
+            () => Handler().HandleAsync(new ReverseJournalEntryCommand(deposit.JournalEntryId, BookingDate: null), Ct));
 
         Assert.Equal("entry.already_reversed", ex.Code);
     }
@@ -50,7 +50,7 @@ public class ReverseJournalEntryHandlerTests
             Ct);
 
         var ex = await Assert.ThrowsAsync<DomainException>(
-            () => Handler().HandleAsync(new ReverseJournalEntryCommand(deposit.JournalEntryId), Ct));
+            () => Handler().HandleAsync(new ReverseJournalEntryCommand(deposit.JournalEntryId, BookingDate: null), Ct));
 
         Assert.Equal("account.insufficient_balance", ex.Code);
     }
@@ -62,9 +62,36 @@ public class ReverseJournalEntryHandlerTests
         var deposit = await _ctx.DepositAsync(customer, 100m, new DateOnly(2026, 10, 15));
         _ctx.Calendar.Calendar.Close(AccountingPeriod.Parse("2026-10"), PostingTestContext.Today);
 
-        var result = await Handler().HandleAsync(new ReverseJournalEntryCommand(deposit.JournalEntryId), Ct);
+        var result = await Handler().HandleAsync(new ReverseJournalEntryCommand(deposit.JournalEntryId, BookingDate: null), Ct);
 
         var reversal = Assert.Single(_ctx.Entries.Entries, e => e.Id == result.JournalEntryId);
         Assert.Equal(PostingTestContext.Today, reversal.BookingDate);
+    }
+
+    [Fact]
+    public async Task Reverse_WithBookingDate_BooksOnThatDate()
+    {
+        var customer = _ctx.OpenCustomerAccount("4.1.1.000001");
+        var deposit = await _ctx.DepositAsync(customer, 100m, new DateOnly(2026, 10, 15));
+        var reversalDate = new DateOnly(2026, 10, 20);
+
+        var result = await Handler().HandleAsync(
+            new ReverseJournalEntryCommand(deposit.JournalEntryId, reversalDate), Ct);
+
+        var reversal = Assert.Single(_ctx.Entries.Entries, e => e.Id == result.JournalEntryId);
+        Assert.Equal(reversalDate, reversal.BookingDate);
+    }
+
+    [Fact]
+    public async Task Reverse_WithBookingDateInClosedPeriod_Throws()
+    {
+        var customer = _ctx.OpenCustomerAccount("4.1.1.000001");
+        var deposit = await _ctx.DepositAsync(customer, 100m, new DateOnly(2026, 10, 15));
+        _ctx.Calendar.Calendar.Close(AccountingPeriod.Parse("2026-10"), PostingTestContext.Today);
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Handler().HandleAsync(
+            new ReverseJournalEntryCommand(deposit.JournalEntryId, new DateOnly(2026, 10, 20)), Ct));
+
+        Assert.Equal("entry.booking_date_in_closed_period", ex.Code);
     }
 }

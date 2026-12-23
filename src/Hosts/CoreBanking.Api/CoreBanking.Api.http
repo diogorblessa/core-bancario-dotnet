@@ -102,6 +102,30 @@ GET {{baseUrl}}/accounts/{{bruno.response.body.$.accountId}}/balance
 POST {{baseUrl}}/journal-entries/{{transferencia.response.body.$.journalEntryId}}/reversal
 Idempotency-Key: exemplo-estorno-repetido
 
+### Depósito de 80,00 para o Bruno em 2026-11-10, lançado por engano
+# @name depositoErrado
+POST {{baseUrl}}/deposits
+Content-Type: application/json
+Idempotency-Key: exemplo-deposito-bruno-errado
+
+{
+  "accountId": "{{bruno.response.body.$.accountId}}",
+  "amount": 80.00,
+  "bookingDate": "2026-11-10",
+  "externalReference": "DEP-0003",
+  "description": "Depósito em duplicidade"
+}
+
+### Estorna o depósito com data contábil 2026-11-12: o período precisa estar aberto
+# e a data não pode ser anterior à do depósito (422 entry.reversal_before_original)
+POST {{baseUrl}}/journal-entries/{{depositoErrado.response.body.$.journalEntryId}}/reversal
+Content-Type: application/json
+Idempotency-Key: exemplo-estorno-com-data
+
+{
+  "bookingDate": "2026-11-12"
+}
+
 ### Erro: saque maior que o saldo → 422 account.insufficient_balance
 POST {{baseUrl}}/withdrawals
 Content-Type: application/json

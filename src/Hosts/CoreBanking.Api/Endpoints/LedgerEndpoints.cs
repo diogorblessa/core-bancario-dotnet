@@ -14,6 +14,8 @@ using CoreBanking.Ledger.Application.Withdrawals;
 using CoreBanking.Ledger.Domain;
 
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace CoreBanking.Api.Endpoints;
 
@@ -87,11 +89,15 @@ public static class LedgerEndpoints
     }
 
     private static Task<IdempotentResponse> ReverseAsync(
-        Guid id, HandlerRunner runner, HttpContext http, CancellationToken ct) =>
+        Guid id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ReversalRequest? request,
+        HandlerRunner runner,
+        HttpContext http,
+        CancellationToken ct) =>
         runner.RunAsync<ReverseJournalEntryHandler, PostingResult>(
             http,
             StatusCodes.Status201Created,
-            (handler, token) => handler.HandleAsync(new ReverseJournalEntryCommand(id), token),
+            (handler, token) => handler.HandleAsync(new ReverseJournalEntryCommand(id, request?.BookingDate), token),
             ct);
 
     private static Task<IdempotentResponse> CloseAccountAsync(

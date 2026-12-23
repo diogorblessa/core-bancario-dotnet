@@ -20,7 +20,7 @@ A **data contábil é informada por quem lança**, e os **períodos contábeis f
 - A data contábil não pode cair num período já fechado.
 - Os períodos fecham em ordem: novembro só fecha depois de outubro. Um período só fecha depois que o mês terminou.
 - O calendário começa num período inicial fixo. Nenhum lançamento é anterior a ele, e o primeiro fechamento é esse período ([ADR 0009](0009-periodo-inicial-do-calendario-contabil.md)).
-- Um período fechado não reabre. Um erro num mês fechado é corrigido com estorno, que recebe a data de hoje e entra no período aberto.
+- Um período fechado não reabre. Um erro num mês fechado é corrigido com estorno, que entra num período aberto: por padrão com a data de hoje, ou com a data informada, nunca anterior à do original.
 - O relatório regulatório só é gerado para meses já fechados.
 
 ## Alternativas consideradas
