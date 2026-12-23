@@ -8,6 +8,10 @@ COPY src/Modules/Ledger/CoreBanking.Ledger.Domain/*.csproj src/Modules/Ledger/Co
 COPY src/Modules/Ledger/CoreBanking.Ledger.Application/*.csproj src/Modules/Ledger/CoreBanking.Ledger.Application/
 COPY src/Modules/Ledger/CoreBanking.Ledger.Infrastructure/*.csproj src/Modules/Ledger/CoreBanking.Ledger.Infrastructure/
 COPY src/Modules/Ledger/CoreBanking.Ledger.Contracts/*.csproj src/Modules/Ledger/CoreBanking.Ledger.Contracts/
+COPY src/Modules/Credit/CoreBanking.Credit.Domain/*.csproj src/Modules/Credit/CoreBanking.Credit.Domain/
+COPY src/Modules/Credit/CoreBanking.Credit.Application/*.csproj src/Modules/Credit/CoreBanking.Credit.Application/
+COPY src/Modules/Credit/CoreBanking.Credit.Infrastructure/*.csproj src/Modules/Credit/CoreBanking.Credit.Infrastructure/
+COPY src/Modules/Credit/CoreBanking.Credit.Contracts/*.csproj src/Modules/Credit/CoreBanking.Credit.Contracts/
 COPY src/Hosts/CoreBanking.Api/*.csproj src/Hosts/CoreBanking.Api/
 RUN dotnet restore src/Hosts/CoreBanking.Api/CoreBanking.Api.csproj
 

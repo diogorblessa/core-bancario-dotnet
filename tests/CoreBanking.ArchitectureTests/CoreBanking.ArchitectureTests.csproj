@@ -16,6 +16,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Modules\Credit\CoreBanking.Credit.Infrastructure\CoreBanking.Credit.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\Ledger\CoreBanking.Ledger.Infrastructure\CoreBanking.Ledger.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\Reconciliation\CoreBanking.Reconciliation.Infrastructure\CoreBanking.Reconciliation.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Hosts\CoreBanking.Api\CoreBanking.Api.csproj" />

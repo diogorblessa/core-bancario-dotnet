@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
+    <ProjectReference Include="..\..\Modules\Credit\CoreBanking.Credit.Infrastructure\CoreBanking.Credit.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Ledger\CoreBanking.Ledger.Infrastructure\CoreBanking.Ledger.Infrastructure.csproj" />
   </ItemGroup>
 
