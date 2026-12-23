@@ -22,6 +22,9 @@ internal sealed class LoanContractConfiguration : IEntityTypeConfiguration<LoanC
 
         builder.Property(c => c.Status).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
 
+        // A ledger error code, such as "account.closed": ASCII only.
+        builder.Property(c => c.RejectionCode).HasMaxLength(100).IsUnicode(false);
+
         // One contract per Idempotency-Key, enforced by the database. Same limit and binary collation as the ledger's
         // keys. nvarchar, because the header accepts any character and varchar would turn some of them into '?'.
         builder.Property(c => c.RequestKey).HasMaxLength(100).UseCollation("Latin1_General_100_BIN2");

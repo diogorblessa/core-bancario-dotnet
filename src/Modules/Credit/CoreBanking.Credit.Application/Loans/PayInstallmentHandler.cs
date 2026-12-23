@@ -1,5 +1,6 @@
 using CoreBanking.Credit.Application.Abstractions;
 using CoreBanking.Credit.Domain;
+using CoreBanking.Credit.Domain.Loans;
 using CoreBanking.Ledger.Contracts.Postings;
 
 using Microsoft.Extensions.Logging;
@@ -20,6 +21,14 @@ public sealed partial class PayInstallmentHandler(
         await using var contractLock = await locks.AcquireAsync(LoanPostings.ContractLock(command.ContractId), ct);
         var contract = await contracts.GetAsync(command.ContractId, ct)
             ?? throw new NotFoundException("Loan", command.ContractId);
+
+        // A repeat of a payment already made or waiting for the ledger: nothing to post. The date is not compared,
+        // because a redated payment no longer has the one requested.
+        if (contract.Installments.FirstOrDefault(i => i.Number == command.Number) is
+            { Status: not InstallmentStatus.Open } started && started.Amount == command.Amount)
+        {
+            return LoanView.From(contract);
+        }
 
         var paymentDate = command.PaymentDate ?? CreditClock.Today(time);
         var installment = contract.StartPayment(command.Number, command.Amount, paymentDate);

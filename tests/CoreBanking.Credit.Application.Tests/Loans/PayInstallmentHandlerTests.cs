@@ -1,5 +1,6 @@
 using CoreBanking.Credit.Application.Abstractions;
 using CoreBanking.Credit.Application.Loans;
+using CoreBanking.Credit.Domain;
 using CoreBanking.Credit.Domain.Loans;
 using CoreBanking.Ledger.Contracts.Postings;
 
@@ -71,6 +72,45 @@ public sealed class PayInstallmentHandlerTests
 
         Assert.Equal(InstallmentStatus.PendingPosting, view.Installments[0].Status);
         Assert.Null(view.Installments[0].PaidOn);
+    }
+
+    // A repeat of the same payment, even with another date (a redated payment no longer has the requested one).
+    [Fact]
+    public async Task Payment_RepeatOfPaidInstallment_ReturnsCurrentStateWithoutPosting()
+    {
+        var contract = _context.AddActive();
+        await _context.Pay.HandleAsync(new PayInstallmentCommand(contract.Id, 1, 100.10m, PaymentDate), Ct);
+
+        var view = await _context.Pay.HandleAsync(new PayInstallmentCommand(contract.Id, 1, 100.10m, null), Ct);
+
+        Assert.Single(_context.Ledger.Calls);
+        Assert.Equal(InstallmentStatus.Paid, view.Installments[0].Status);
+        Assert.Equal(PaymentDate, view.Installments[0].PaidOn);
+    }
+
+    // The resender finishes it: the client only needs to know it is on its way.
+    [Fact]
+    public async Task Payment_RepeatOfPendingInstallment_ReturnsCurrentStateWithoutPosting()
+    {
+        var contract = _context.AddPendingPayment(PaymentDate);
+
+        var view = await _context.Pay.HandleAsync(new PayInstallmentCommand(contract.Id, 1, 100.10m, PaymentDate), Ct);
+
+        Assert.Empty(_context.Ledger.Calls);
+        Assert.Equal(InstallmentStatus.PendingPosting, view.Installments[0].Status);
+    }
+
+    [Fact]
+    public async Task Payment_PaidInstallmentWithOtherAmount_Throws()
+    {
+        var contract = _context.AddActive();
+        await _context.Pay.HandleAsync(new PayInstallmentCommand(contract.Id, 1, 100.10m, PaymentDate), Ct);
+
+        var error = await Assert.ThrowsAsync<CreditException>(
+            () => _context.Pay.HandleAsync(new PayInstallmentCommand(contract.Id, 1, 100.00m, PaymentDate), Ct));
+
+        Assert.Equal("loan.installment_already_paid", error.Code);
+        Assert.Single(_context.Ledger.Calls);
     }
 
     [Fact]

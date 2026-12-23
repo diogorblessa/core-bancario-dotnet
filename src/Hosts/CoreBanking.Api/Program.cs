@@ -20,7 +20,7 @@ builder.Services.AddSingleton<HandlerRunner>();
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
 {
     // Routing rejects these before any endpoint runs and sets only the status; UseStatusCodePages writes the body.
-    // Errors from LedgerExceptionHandler and IdempotencyFilter already carry their own code.
+    // Errors from the exception handlers and IdempotencyFilter already carry their own code.
     var code = context.ProblemDetails.Status switch
     {
         StatusCodes.Status404NotFound => "request.route_not_found",
@@ -34,6 +34,7 @@ builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = 
         context.ProblemDetails.Extensions.TryAdd("code", code);
     }
 });
+builder.Services.AddExceptionHandler<CreditExceptionHandler>();
 builder.Services.AddExceptionHandler<LedgerExceptionHandler>();
 
 // A body or parameter the API cannot read throws BadHttpRequestException in every environment (by default only in
@@ -68,5 +69,6 @@ app.Use((context, next) =>
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 app.MapLedgerEndpoints();
+app.MapCreditEndpoints();
 
 app.Run();

@@ -83,7 +83,7 @@ Cada projeto de teste grava um arquivo `.cobertura.xml` em `TestResults/`. Os te
 
 ## Usando a API
 
-O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.http) traz um fluxo completo para a extensão REST Client do VS Code: cadastra dois clientes, deposita, transfere, consulta o saldo numa data, estorna, fecha um período e provoca os erros mais comuns. Execute as requisições de cima para baixo, com o `docker compose up` rodando.
+O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.http) traz um fluxo completo para a extensão REST Client do VS Code: cadastra dois clientes, deposita, transfere, consulta o saldo numa data, estorna, fecha um período, concede e paga um empréstimo e provoca os erros mais comuns. Execute as requisições de cima para baixo, com o `docker compose up` rodando.
 
 | Método e rota | O que faz | Sucesso |
 |---|---|---|
@@ -99,9 +99,14 @@ O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.htt
 | `GET /accounts/{id}/entries?page=1&pageSize=50` | Extrato paginado (até 200 por página) | `200` |
 | `GET /accounts/by-code/{code}/entries?date=yyyy-MM-dd` | Partidas de uma conta interna numa data contábil, paginadas como o extrato. É a fonte do gerador de extrato (conta `1.1.2`) | `200` |
 | `GET /accounts/by-code/{code}/balance?asOf=yyyy-MM-dd` | Saldo de uma conta interna, hoje ou numa data passada (por exemplo, `1.6.1`, empréstimos a receber) | `200` com `balance` |
+| `POST /loans` | Concede um empréstimo sem juros: principal, data opcional e parcelas que somam o principal | `201` com o contrato `Active`, ou `202` se ficou `PendingGrant` |
+| `POST /loans/{id}/payments` | Paga a próxima parcela em aberto, pelo valor exato (`number`, `amount`, `paymentDate` opcional) | `200` com a parcela `Paid`, ou `202` se ficou `PendingPosting` |
+| `GET /loans?asOf=yyyy-MM-dd&page=1&pageSize=50` | Contratos com saldo devedor na data, com o cliente e o saldo por faixa de vencimento (vencido, até 90 dias, mais de 90 dias) | `200` |
 
 - **Data contábil:** depósito, saque, transferência e estorno aceitam `bookingDate`. Sem ele, vale a data de hoje no fuso de São Paulo. No estorno, o corpo inteiro é opcional. A data pode ser retroativa desde que o período esteja aberto ([ADR 0005](docs/adr/0005-data-contabil-com-fechamento-mensal.md)). O calendário começa em `2026-01` ([ADR 0009](docs/adr/0009-periodo-inicial-do-calendario-contabil.md)).
 - **Idempotência:** toda escrita do ledger exige o header `Idempotency-Key` (até 100 caracteres). Reenviar a mesma requisição com a mesma chave devolve a resposta gravada, com o header `Idempotent-Replayed: true`, e não lança de novo. A mesma chave com outro corpo ou outra rota é recusada. ([ADR 0007](docs/adr/0007-idempotencia-por-chave-na-mesma-transacao.md)).
+- **Crédito:** a concessão e o pagamento lançam no ledger sem transação compartilhada com ele. O contrato é gravado pendente antes da chamada; `202` quer dizer que o ledger não respondeu, e um serviço em segundo plano reenvia o lançamento com a mesma chave até ter resposta. Uma recusa do ledger chega como `422` com o código do próprio ledger (por exemplo, `account.insufficient_balance`).
+- **Idempotência no crédito:** `POST /loans` grava a chave e o hash no próprio contrato. Reenviar a mesma requisição devolve o contrato no estado atual, e uma concessão recusada devolve de novo o mesmo `422`, com o mesmo código. `POST /loans/{id}/payments` também exige o header, mas o pagamento é reconhecido pela parcela: repetir o pagamento de uma parcela paga ou pendente, com o mesmo valor, devolve o estado atual sem lançar de novo, mesmo com outra chave ou outra data. As rotas do crédito não enviam `Idempotent-Replayed`.
 - **Concorrência:** duas operações na mesma conta ao mesmo tempo não sobrescrevem o saldo uma da outra. A perdedora é repetida automaticamente, até 3 tentativas, e só então a API responde `409` ([ADR 0008](docs/adr/0008-concorrencia-otimista-nas-contas-e-bloqueio-no-calendario.md)).
 
 Como uma escrita é processada:
@@ -240,11 +245,12 @@ Também vão para a DLQ, sem retry, os eventos recusados por regra de negócio: 
 | 400 | `request.invalid` | JSON malformado, data inválida, número fora do intervalo do tipo ou campo obrigatório ausente no envio do extrato |
 | 404 | `request.route_not_found` | Rota inexistente |
 | 404 | `account.not_found`, `journal_entry.not_found` | Conta ou lançamento inexistente. Nas rotas por código, também uma conta de cliente |
+| 404 | `customer.not_found`, `loan.not_found` | Concessão para um cliente inexistente, ou pagamento de um contrato inexistente |
 | 404 | `statement.not_found` | Conciliação de uma data sem extrato enviado |
 | 405 | `request.method_not_allowed` | Método HTTP que a rota não aceita |
 | 413 | `request.too_large` | Extrato com mais de 5 MB |
 | 415 | `request.unsupported_media_type` | Corpo sem `Content-Type: application/json` |
-| 409 | `concurrency.conflict` | Conflito de concorrência que persistiu depois das 3 tentativas |
+| 409 | `concurrency.conflict` | Conflito de concorrência que persistiu depois das 3 tentativas. No crédito, sem novas tentativas |
 | 422 | `idempotency.key_reuse_mismatch` | Chave já usada com outra requisição |
 | 422 | `customer.name_required`, `customer.name_too_long` | Nome vazio ou com mais de 200 caracteres |
 | 422 | `customer.document_required`, `customer.invalid_document` | CPF ausente ou com dígito verificador inválido |
@@ -267,13 +273,18 @@ Também vão para a DLQ, sem retry, os eventos recusados por regra de negócio: 
 | 422 | `period.invalid_format` | Período fora do formato `yyyy-MM` |
 | 422 | `period.already_closed`, `period.out_of_order`, `period.not_ended` | Fechamento repetido, fora de ordem ou de um mês que não terminou |
 | 422 | `balance.as_of_in_future` | Saldo pedido para uma data futura |
+| 422 | `loan.invalid_amount` | Principal ou parcela zero, negativo, com mais de 2 casas ou acima do limite |
+| 422 | `loan.invalid_schedule`, `loan.schedule_mismatch` | Sem parcelas, vencimentos fora de ordem ou não posteriores à concessão, ou parcelas que não somam o principal |
+| 422 | `loan.not_active`, `loan.installment_already_paid` | Pagamento de contrato pendente, recusado ou quitado, ou de parcela já paga com outro valor |
+| 422 | `loan.installment_out_of_order`, `loan.partial_payment_not_supported` | Parcela que não é a próxima em aberto, ou valor diferente do da parcela |
+| 422 | `loan.payment_pending`, `loan.payment_before_grant` | Outra parcela esperando o ledger, ou data de pagamento anterior à concessão |
 | 422 | `query.invalid_page`, `query.invalid_page_size` | Página menor que 1 ou além da última possível; tamanho fora de 1 a 200 |
 | 422 | `statement.missing_header` | Extrato sem o cabeçalho `external_reference,date,amount` na primeira linha |
 | 422 | `statement.invalid_lines` | Extrato com linhas inválidas. Cada item de `errors` traz `invalid_field_count`, `invalid_date`, `date_mismatch`, `invalid_amount`, `missing_reference` ou `reference_too_long` |
 | 422 | `statement.invalid_encoding` | Extrato que não está em UTF-8 (por exemplo, salvo em Latin-1) |
 | 422 | `statement.too_many_lines` | Extrato com mais de 50.000 linhas |
 
-Os códigos `entry.unbalanced`, `entry.too_few_postings` e `posting.invalid_side` protegem invariantes do domínio. Os handlers sempre montam lançamentos válidos, então a API não chega a devolvê-los.
+Os códigos `entry.unbalanced`, `entry.too_few_postings`, `posting.invalid_side`, `loan.not_pending_grant` e `loan.payment_not_pending` protegem invariantes do domínio. Os handlers sempre montam lançamentos válidos e só mudam o estado de um contrato quando a mudança é permitida, então a API não chega a devolvê-los.
 
 ### Limitações conhecidas
 

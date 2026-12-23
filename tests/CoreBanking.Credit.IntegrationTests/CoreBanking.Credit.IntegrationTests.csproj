@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <Compile Include="..\CoreBanking.Ledger.IntegrationTests\Infrastructure\TestCpf.cs" Link="Infrastructure\TestCpf.cs" />
+    <Compile Include="..\CoreBanking.Ledger.IntegrationTests\Api\IdempotencyKeyHandler.cs" Link="Api\IdempotencyKeyHandler.cs" />
+    <Compile Include="..\CoreBanking.Ledger.IntegrationTests\Api\LedgerApiCalls.cs" Link="Api\LedgerApiCalls.cs" />
   </ItemGroup>
 
   <ItemGroup>

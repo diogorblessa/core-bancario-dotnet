@@ -1,4 +1,4 @@
-# Fluxo de exemplo da API do ledger (fase 1).
+# Fluxo de exemplo da API: ledger (fase 1) e crédito (fase 3).
 #
 # Feito para a extensão REST Client do VS Code. Suba o ambiente com `docker compose up`
 # e envie as requisições na ordem, de cima para baixo: as seguintes usam os ids
@@ -167,4 +167,78 @@ Idempotency-Key: exemplo-deposito-periodo-fechado
   "bookingDate": "2026-01-15",
   "externalReference": "DEP-0002",
   "description": "Depósito retroativo"
+}
+
+### Crédito: concede 300,00 à Ana em 3 parcelas de 100,00 → 201, status Active.
+# A concessão debita a 1.6.1 (empréstimos a receber) e credita a conta da Ana.
+# @name emprestimo
+POST {{baseUrl}}/loans
+Content-Type: application/json
+Idempotency-Key: exemplo-emprestimo-ana
+
+{
+  "customerId": "{{ana.response.body.$.customerId}}",
+  "principal": 300.00,
+  "grantDate": "2026-12-01",
+  "installments": [
+    { "dueDate": "2027-01-10", "amount": 100.00 },
+    { "dueDate": "2027-02-10", "amount": 100.00 },
+    { "dueDate": "2027-04-10", "amount": 100.00 }
+  ]
+}
+
+### Saldo da 1.6.1 depois da concessão: 300,00
+GET {{baseUrl}}/accounts/by-code/1.6.1/balance
+
+### Paga a parcela 1 → 200, parcela Paid
+POST {{baseUrl}}/loans/{{emprestimo.response.body.$.id}}/payments
+Content-Type: application/json
+Idempotency-Key: exemplo-pagamento-ana-1
+
+{
+  "number": 1,
+  "amount": 100.00,
+  "paymentDate": "2026-12-15"
+}
+
+### O mesmo pagamento com outra chave: 200 com o estado atual, sem lançar de novo.
+# O pagamento é reconhecido pela parcela, não pela chave.
+POST {{baseUrl}}/loans/{{emprestimo.response.body.$.id}}/payments
+Content-Type: application/json
+Idempotency-Key: exemplo-pagamento-ana-1-repetido
+
+{
+  "number": 1,
+  "amount": 100.00,
+  "paymentDate": "2026-12-15"
+}
+
+### Erro: pagar a parcela 3 antes da 2 → 422 loan.installment_out_of_order
+POST {{baseUrl}}/loans/{{emprestimo.response.body.$.id}}/payments
+Content-Type: application/json
+Idempotency-Key: exemplo-pagamento-ana-3
+
+{
+  "number": 3,
+  "amount": 100.00
+}
+
+### Carteira em 2026-12-20: 200,00 a pagar no contrato da Ana,
+# 100,00 em até 90 dias (parcela 2) e 100,00 em mais de 90 dias (parcela 3)
+GET {{baseUrl}}/loans?asOf=2026-12-20&page=1&pageSize=50
+
+### Erro: concessão com data no período 2026-01, fechado acima →
+# 422 entry.booking_date_in_closed_period, o código do ledger. O contrato fica Rejected,
+# e reenviar a requisição devolve a mesma resposta.
+POST {{baseUrl}}/loans
+Content-Type: application/json
+Idempotency-Key: exemplo-emprestimo-periodo-fechado
+
+{
+  "customerId": "{{bruno.response.body.$.customerId}}",
+  "principal": 100.00,
+  "grantDate": "2026-01-15",
+  "installments": [
+    { "dueDate": "2026-02-15", "amount": 100.00 }
+  ]
 }

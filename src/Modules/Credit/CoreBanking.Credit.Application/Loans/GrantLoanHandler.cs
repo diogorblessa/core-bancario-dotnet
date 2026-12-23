@@ -26,10 +26,16 @@ public sealed partial class GrantLoanHandler(
 
         if (await contracts.FindByRequestKeyAsync(command.IdempotencyKey, ct) is { } existing)
         {
-            return existing.RequestHash == command.RequestHash
-                ? LoanView.From(existing)
-                : throw new CreditException(
-                    "idempotency.key_reuse_mismatch", "Idempotency key was already used with a different request.");
+            return existing switch
+            {
+                _ when existing.RequestHash != command.RequestHash => throw new CreditException(
+                    "idempotency.key_reuse_mismatch", "Idempotency key was already used with a different request."),
+
+                // The first answer may never have reached the client, so the refusal is repeated with the same code.
+                { RejectionCode: { } code } => throw new LedgerRejectedException(
+                    code, $"The ledger refused loan {existing.Id} with {code}."),
+                _ => LoanView.From(existing),
+            };
         }
 
         var customer = (await customers.GetAsync([command.CustomerId], ct)).SingleOrDefault()
@@ -55,9 +61,9 @@ public sealed partial class GrantLoanHandler(
         {
             await ledger.PostAsync(LoanPostings.Grant(contract), key, ct);
         }
-        catch (LedgerRejectedException)
+        catch (LedgerRejectedException ex)
         {
-            contract.RejectGrant();
+            contract.RejectGrant(ex.Code);
             await unitOfWork.SaveChangesAsync(ct);
             throw;
         }

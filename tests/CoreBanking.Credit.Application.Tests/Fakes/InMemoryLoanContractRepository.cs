@@ -18,7 +18,13 @@ public sealed class InMemoryLoanContractRepository : ILoanContractRepository
             || c.Installments.Any(i => i.Status == InstallmentStatus.PendingPosting))]);
 
     public Task<IReadOnlyList<LoanContract>> GetOutstandingAsync(
-        DateOnly asOf, int page, int pageSize, CancellationToken ct) => throw new NotSupportedException();
+        DateOnly asOf, int page, int pageSize, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<LoanContract>>([.. Contracts
+            .Where(c => c.OutstandingAt(asOf) > 0m)
+            .OrderBy(c => c.GrantDate)
+            .ThenBy(c => c.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)]);
 
     public void Add(LoanContract contract) => Contracts.Add(contract);
 }

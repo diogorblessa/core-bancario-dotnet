@@ -94,6 +94,7 @@ public sealed class ResendPendingPostingsHandlerTests
         Assert.Equal(0, await _context.Resend.HandleAsync(Ct));
 
         Assert.Equal(LoanStatus.Rejected, contract.Status);
+        Assert.Equal("account.closed", contract.RejectionCode);
     }
 
     [Fact]

@@ -28,6 +28,7 @@ public static class DependencyInjection
         services.AddScoped<GrantLoanHandler>();
         services.AddScoped<PayInstallmentHandler>();
         services.AddScoped<ResendPendingPostingsHandler>();
+        services.AddScoped<GetLoansHandler>();
 
         // Finishes the postings left pending by a technical failure.
         services.Configure<CreditOptions>(configuration.GetSection("Credit"));
