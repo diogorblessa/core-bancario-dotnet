@@ -57,6 +57,37 @@ public sealed class LoanContractPersistenceTests(CreditFixture fixture)
         Assert.Equal(InstallmentStatus.PendingPosting, loaded.Installments.Single(i => i.Number == 1).Status);
     }
 
+    // The date is part of the ledger key, so if both were saved the customer would be debited twice.
+    [Fact]
+    public async Task ConcurrentPaymentsOfSameInstallment_OnlyFirstIsSaved()
+    {
+        var contract = Granted(GrantDate);
+        await SaveAsync(contract);
+
+        await AssertSecondSaveConflictsAsync(
+            contract.Id,
+            first => first.StartPayment(1, 100.10m, GrantDate.AddDays(1)),
+            second => second.StartPayment(1, 100.10m, GrantDate.AddDays(2)));
+
+        var loaded = await QueryAsync(r => r.GetAsync(contract.Id, Ct));
+        Assert.Equal(GrantDate.AddDays(1), loaded!.Installments.Single(i => i.Number == 1).PaymentPostingDate);
+    }
+
+    [Fact]
+    public async Task ConcurrentChangesToGrant_OnlyFirstIsSaved()
+    {
+        var contract = NewContract();
+        await SaveAsync(contract);
+
+        await AssertSecondSaveConflictsAsync(
+            contract.Id,
+            first => first.RedateGrant(GrantDate.AddDays(1)),
+            second => second.RedateGrant(GrantDate.AddDays(2)));
+
+        var loaded = await QueryAsync(r => r.GetAsync(contract.Id, Ct));
+        Assert.Equal(GrantDate.AddDays(1), loaded!.GrantPostingDate);
+    }
+
     [Fact]
     public async Task RequestKey_IsUniqueAndCaseSensitive()
     {
@@ -105,7 +136,8 @@ public sealed class LoanContractPersistenceTests(CreditFixture fixture)
         Assert.DoesNotContain(rejected.Id, found);
     }
 
-    // Each GetOutstanding test uses its own past year, so contracts saved by other tests are after its asOf.
+    // The GetOutstanding tests share the database, in any order. Each uses its own past year and settles its contracts
+    // before the next test's asOf. This one has the latest year, so its contracts can stay open.
     [Fact]
     public async Task GetOutstanding_ExcludesGrantedAfterAsOfAndRejected()
     {
@@ -144,9 +176,9 @@ public sealed class LoanContractPersistenceTests(CreditFixture fixture)
     public async Task GetOutstanding_PagesByGrantDate()
     {
         var asOf = new DateOnly(1999, 12, 31);
-        var first = Granted(new DateOnly(1999, 1, 1));
-        var second = Granted(new DateOnly(1999, 1, 2));
-        var third = Granted(new DateOnly(1999, 1, 3));
+        var first = Settled(new DateOnly(1999, 1, 1), lastPaymentOn: asOf.AddDays(1));
+        var second = Settled(new DateOnly(1999, 1, 2), lastPaymentOn: asOf.AddDays(1));
+        var third = Settled(new DateOnly(1999, 1, 3), lastPaymentOn: asOf.AddDays(1));
         await SaveAsync(third, first, second);
 
         var page1 = await QueryAsync(r => r.GetOutstandingAsync(asOf, 1, 2, Ct));
@@ -200,6 +232,18 @@ public sealed class LoanContractPersistenceTests(CreditFixture fixture)
         }
 
         await UnitOfWork(scope).SaveChangesAsync(Ct);
+    }
+
+    // Both load the contract before either saves, like two requests at the same time.
+    private async Task AssertSecondSaveConflictsAsync(Guid id, Action<LoanContract> first, Action<LoanContract> second)
+    {
+        await using var firstScope = fixture.CreateScope();
+        await using var secondScope = fixture.CreateScope();
+        first((await Repository(firstScope).GetAsync(id, Ct))!);
+        second((await Repository(secondScope).GetAsync(id, Ct))!);
+
+        await UnitOfWork(firstScope).SaveChangesAsync(Ct);
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(() => UnitOfWork(secondScope).SaveChangesAsync(Ct));
     }
 
     // A new scope per query, so nothing comes from the DbContext that saved it.
