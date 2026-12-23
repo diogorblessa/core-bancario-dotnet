@@ -10,6 +10,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\CoreBanking.Ledger.IntegrationTests\Infrastructure\TestCpf.cs" Link="Infrastructure\TestCpf.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Testcontainers.MsSql" />
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />

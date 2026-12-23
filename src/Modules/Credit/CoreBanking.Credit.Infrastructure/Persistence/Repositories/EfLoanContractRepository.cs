@@ -16,6 +16,7 @@ internal sealed class EfLoanContractRepository(CreditDbContext db) : ILoanContra
 
     public async Task<IReadOnlyList<LoanContract>> GetWithPendingPostingsAsync(CancellationToken ct) =>
         await db.LoanContracts
+            .AsNoTracking()
             .Where(c => c.Status == LoanStatus.PendingGrant
                 || c.Installments.Any(i => i.Status == InstallmentStatus.PendingPosting))
             .ToListAsync(ct);

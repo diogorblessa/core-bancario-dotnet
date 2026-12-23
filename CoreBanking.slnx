@@ -25,6 +25,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/CoreBanking.ArchitectureTests/CoreBanking.ArchitectureTests.csproj" />
+    <Project Path="tests/CoreBanking.Credit.Application.Tests/CoreBanking.Credit.Application.Tests.csproj" />
     <Project Path="tests/CoreBanking.Credit.Domain.Tests/CoreBanking.Credit.Domain.Tests.csproj" />
     <Project Path="tests/CoreBanking.Credit.IntegrationTests/CoreBanking.Credit.IntegrationTests.csproj" />
     <Project Path="tests/CoreBanking.Ledger.Application.Tests/CoreBanking.Ledger.Application.Tests.csproj" />

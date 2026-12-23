@@ -9,7 +9,7 @@ public interface ILoanContractRepository
     // The key is compared exactly: "Key-A" does not find "key-a".
     Task<LoanContract?> FindByRequestKeyAsync(string key, CancellationToken ct);
 
-    // Contracts whose grant or some payment is waiting for the ledger.
+    // Contracts whose grant or some payment is waiting for the ledger. Read only, like GetOutstandingAsync.
     Task<IReadOnlyList<LoanContract>> GetWithPendingPostingsAsync(CancellationToken ct);
 
     // Contracts granted up to asOf that still had something to pay on that date, by grant date. Read only: changes to
