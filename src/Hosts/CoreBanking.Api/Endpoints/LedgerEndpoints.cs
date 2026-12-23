@@ -38,6 +38,7 @@ public static class LedgerEndpoints
         app.MapGet("/accounts/{id:guid}/balance", GetBalanceAsync);
         app.MapGet("/accounts/{id:guid}/entries", GetEntriesAsync);
         app.MapGet("/accounts/by-code/{code}/entries", GetDayEntriesAsync);
+        app.MapGet("/accounts/by-code/{code}/balance", GetBalanceByCodeAsync);
 
         return app;
     }
@@ -120,6 +121,10 @@ public static class LedgerEndpoints
     private static async Task<Ok<BalanceView>> GetBalanceAsync(
         Guid id, DateOnly? asOf, GetBalanceHandler handler, CancellationToken ct) =>
         TypedResults.Ok(await handler.HandleAsync(new GetBalanceQuery(id, asOf), ct));
+
+    private static async Task<Ok<BalanceView>> GetBalanceByCodeAsync(
+        string code, DateOnly? asOf, GetBalanceByCodeHandler handler, CancellationToken ct) =>
+        TypedResults.Ok(await handler.HandleAsync(new GetBalanceByCodeQuery(code, asOf), ct));
 
     private static async Task<Ok<IReadOnlyList<AccountStatementLine>>> GetEntriesAsync(
         Guid id, GetAccountEntriesHandler handler, CancellationToken ct, int page = 1, int pageSize = 50) =>

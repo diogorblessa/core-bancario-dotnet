@@ -126,6 +126,16 @@ namespace CoreBanking.Ledger.Infrastructure.Persistence.Migrations
                             Nature = "Asset",
                             Status = "Active",
                             Type = "Internal"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000161"),
+                            Code = "1.6.1",
+                            CurrentBalance = 0m,
+                            Name = "Empréstimos a receber",
+                            Nature = "Asset",
+                            Status = "Active",
+                            Type = "Internal"
                         });
                 });
 

@@ -12,6 +12,8 @@ internal sealed class AccountConfiguration : IEntityTypeConfiguration<Account>
     // Fixed id so the seed is the same in every database.
     public static readonly Guid SettlementAccountId = new("00000000-0000-0000-0000-000000000112");
 
+    public static readonly Guid LoansReceivableAccountId = new("00000000-0000-0000-0000-000000000161");
+
     public void Configure(EntityTypeBuilder<Account> builder)
     {
         builder.ToTable("Accounts");
@@ -40,6 +42,17 @@ internal sealed class AccountConfiguration : IEntityTypeConfiguration<Account>
             Id = SettlementAccountId,
             Code = ChartOfAccounts.SettlementAccount,
             Name = "Conta de liquidação",
+            Nature = AccountNature.Asset,
+            Type = AccountType.Internal,
+            Status = AccountStatus.Active,
+            CurrentBalance = Money.Zero,
+        });
+
+        builder.HasData(new
+        {
+            Id = LoansReceivableAccountId,
+            Code = ChartOfAccounts.LoansReceivableAccount,
+            Name = "Empréstimos a receber",
             Nature = AccountNature.Asset,
             Type = AccountType.Internal,
             Status = AccountStatus.Active,

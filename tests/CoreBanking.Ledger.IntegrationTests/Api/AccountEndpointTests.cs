@@ -125,6 +125,31 @@ public sealed class AccountEndpointTests(SqlServerFixture fixture)
         await response.AssertProblemAsync(400, "request.invalid", ct);
     }
 
+    [Fact]
+    public async Task GetBalanceByCode_LoansReceivable_Returns200()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        var response = await _client.GetAsync("/accounts/by-code/1.6.1/balance?asOf=2026-01-31", ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        Assert.Equal("1.6.1", json.RootElement.GetProperty("accountCode").GetString());
+        Assert.Equal("2026-01-31", json.RootElement.GetProperty("asOf").GetString());
+        Assert.Equal("0.00", json.RootElement.GetProperty("balance").GetRawText());
+    }
+
+    [Fact]
+    public async Task GetBalanceByCode_CustomerAccount_Returns404()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var customer = await _client.CreateCustomerAsync(ct);
+
+        var response = await _client.GetAsync($"/accounts/by-code/{customer.AccountCode}/balance", ct);
+
+        await response.AssertProblemAsync(404, "account.not_found", ct);
+    }
+
     private async Task<Guid> PostAsync(
         string route, Guid accountId, decimal amount, DateOnly bookingDate, string externalReference, CancellationToken ct)
     {
