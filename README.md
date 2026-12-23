@@ -107,6 +107,7 @@ O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.htt
 - **Idempotência:** toda escrita do ledger exige o header `Idempotency-Key` (até 100 caracteres). Reenviar a mesma requisição com a mesma chave devolve a resposta gravada, com o header `Idempotent-Replayed: true`, e não lança de novo. A mesma chave com outro corpo ou outra rota é recusada. ([ADR 0007](docs/adr/0007-idempotencia-por-chave-na-mesma-transacao.md)).
 - **Crédito:** a concessão e o pagamento lançam no ledger sem transação compartilhada com ele. O contrato é gravado pendente antes da chamada; `202` quer dizer que o ledger não respondeu, e um serviço em segundo plano reenvia o lançamento com a mesma chave até ter resposta. Uma recusa do ledger chega como `422` com o código do próprio ledger (por exemplo, `account.insufficient_balance`).
 - **Idempotência no crédito:** `POST /loans` grava a chave e o hash no próprio contrato. Reenviar a mesma requisição devolve o contrato no estado atual, e uma concessão recusada devolve de novo o mesmo `422`, com o mesmo código. `POST /loans/{id}/payments` também exige o header, mas o pagamento é reconhecido pela parcela: repetir o pagamento de uma parcela paga ou pendente, com o mesmo valor, devolve o estado atual sem lançar de novo, mesmo com outra chave ou outra data. As rotas do crédito não enviam `Idempotent-Replayed`.
+- **Carteira fictícia:** `dotnet run --project tools/CoreBanking.PortfolioSeeder -- --base-url http://localhost:8080 --seed 2026` preenche um banco vazio, só pela API, com 30 clientes, um depósito para cada, 50 empréstimos concedidos desde `2026-01` e as parcelas vencidas pagas, menos as de uns 10% dos contratos, que ficam em atraso. Depois fecha os períodos de `2026-01` até o penúltimo mês completo e deixa o último aberto. Cada escrita usa uma chave fixa, então rodar de novo no mesmo mês, dentro dos 7 dias em que o ledger guarda as chaves, só repete as respostas. Fechar um período não tem volta: rode num banco que você pode recriar.
 - **Concorrência:** duas operações na mesma conta ao mesmo tempo não sobrescrevem o saldo uma da outra. A perdedora é repetida automaticamente, até 3 tentativas, e só então a API responde `409` ([ADR 0008](docs/adr/0008-concorrencia-otimista-nas-contas-e-bloqueio-no-calendario.md)).
 
 Como uma escrita é processada:
@@ -312,6 +313,7 @@ src/
    ├─ CoreBanking.Api          monolito modular (ledger)
    └─ CoreBanking.Reconciliation.Service   serviço de conciliação (ADR 0011)
 tools/
+├─ CoreBanking.PortfolioSeeder     gera a carteira de crédito fictícia pela API
 └─ CoreBanking.StatementGenerator  gera o extrato fictício a partir do ledger
 tests/
 ├─ CoreBanking.ArchitectureTests             nenhum módulo enxerga outro além do Contracts
@@ -321,6 +323,7 @@ tests/
 ├─ CoreBanking.Reconciliation.Domain.Tests
 ├─ CoreBanking.Reconciliation.Application.Tests
 ├─ CoreBanking.Reconciliation.IntegrationTests  inclui o teste de ponta a ponta
+├─ CoreBanking.PortfolioSeeder.Tests
 └─ CoreBanking.StatementGenerator.Tests
 docs/adr/                      decisões de arquitetura
 docs/auditoria/                auditorias técnicas
