@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using CoreBanking.RegulatoryReporting.Worker.Reporting;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -12,6 +14,9 @@ public sealed partial class RunOnceService(
     string referenceDateText, IServiceScopeFactory scopes, IHostApplicationLifetime lifetime, ILogger<RunOnceService> logger)
     : BackgroundService
 {
+    // camelCase names, as in the API's JSON.
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // 1 until the job succeeds, so a Ctrl+C in the middle does not end with 0.
@@ -25,6 +30,10 @@ public sealed partial class RunOnceService(
             if (outcome.Succeeded)
             {
                 Environment.ExitCode = 0;
+            }
+            else
+            {
+                await Console.Out.WriteLineAsync(FailureJson(referenceDate, outcome.Errors));
             }
         }
         catch (ArgumentException ex)
@@ -42,6 +51,11 @@ public sealed partial class RunOnceService(
             lifetime.StopApplication();
         }
     }
+
+    // Why the report was not sent, on standard output for whoever ran the command. The log has the same errors, one
+    // line each; this is the single line a script can parse.
+    public static string FailureJson(DateOnly referenceDate, IReadOnlyList<ValidationError> errors) =>
+        JsonSerializer.Serialize(new { referenceDate, errors }, Json);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Invalid --reference-date: {Reason}")]
     private static partial void LogInvalidReferenceDate(ILogger logger, string reason);

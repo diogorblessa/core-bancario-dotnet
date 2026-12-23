@@ -60,5 +60,8 @@ public class ScheduledReportServiceTests
     {
         public Task<bool> ExistsForPeriodAsync(DateOnly referenceDate, CancellationToken ct) =>
             Task.FromResult(reported.Contains(referenceDate));
+
+        public Task<string> UploadAsync(DateOnly referenceDate, byte[] content, DateTimeOffset generatedAt, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 }

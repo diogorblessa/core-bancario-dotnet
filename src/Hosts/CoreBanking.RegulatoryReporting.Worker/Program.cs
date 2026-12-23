@@ -1,3 +1,5 @@
+using Amazon.S3;
+
 using CoreBanking.RegulatoryReporting.Worker.Api;
 using CoreBanking.RegulatoryReporting.Worker.Hosting;
 using CoreBanking.RegulatoryReporting.Worker.Reporting;
@@ -19,7 +21,26 @@ builder.Services.AddOptions<CoreBankingApiOptions>()
 builder.Services.AddOptions<ReportingOptions>()
     .Bind(builder.Configuration.GetSection(ReportingOptions.Section))
     .Validate(options => options.Interval > TimeSpan.Zero, $"{ReportingOptions.Section}:Interval must be positive.")
+    .Validate(options => !string.IsNullOrWhiteSpace(options.InstitutionCode), $"{ReportingOptions.Section}:InstitutionCode is required.")
     .ValidateOnStart();
+builder.Services.AddOptions<S3Options>()
+    .Bind(builder.Configuration.GetSection(S3Options.Section))
+    .Validate(options => !string.IsNullOrWhiteSpace(options.BucketName), $"{S3Options.Section}:BucketName is required.")
+    .ValidateOnStart();
+
+// One S3 client for the process: it is thread-safe and keeps its connections. Credentials come from the SDK's chain
+// (environment variables, profile, role). With S3:ServiceUrl it talks to the emulator; without it, to the real AWS.
+builder.Services.AddSingleton<IAmazonS3>(services =>
+{
+    var s3 = services.GetRequiredService<IOptions<S3Options>>().Value;
+    var config = new AmazonS3Config { ForcePathStyle = s3.ForcePathStyle };
+    if (s3.ServiceUrl is not null)
+    {
+        config.ServiceURL = s3.ServiceUrl.ToString();
+    }
+
+    return new AmazonS3Client(config);
+});
 
 // Typed client: IHttpClientFactory reuses and rotates the connection handlers. The standard pipeline retries
 // transient failures (5xx, 408, 429, network) with exponential backoff, with a timeout per attempt and in total, and
@@ -29,7 +50,7 @@ builder.Services.AddHttpClient<CoreBankingApiClient>((services, http) =>
     .AddStandardResilienceHandler();
 
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton<IReportStore, NullReportStore>();
+builder.Services.AddSingleton<IReportStore, S3ReportStore>();
 builder.Services.AddTransient<ReportJob>();
 
 // The command-line provider turns --reference-date 2026-10-31 into the key "reference-date".

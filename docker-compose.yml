@@ -177,6 +177,11 @@ services:
       dockerfile: src/Hosts/CoreBanking.RegulatoryReporting.Worker/Dockerfile
     environment:
       CoreBankingApi__BaseUrl: http://api:8080
+      S3__ServiceUrl: http://floci:4566
+      S3__ForcePathStyle: "true"
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_REGION: us-east-1
     depends_on:
       api:
         condition: service_healthy
