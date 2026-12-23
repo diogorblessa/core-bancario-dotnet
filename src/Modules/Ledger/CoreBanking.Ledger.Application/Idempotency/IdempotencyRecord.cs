@@ -6,6 +6,10 @@ public sealed class IdempotencyRecord
 {
     public const int MaxKeyLength = 100;
 
+    // Starts every key sent by another module. HTTP clients cannot use it, so they never take a module's key, and the
+    // cleanup keeps these records.
+    public const string ModuleKeyPrefix = "module:";
+
     public string Key { get; private set; } = string.Empty;
 
     public string RequestHash { get; private set; } = string.Empty;

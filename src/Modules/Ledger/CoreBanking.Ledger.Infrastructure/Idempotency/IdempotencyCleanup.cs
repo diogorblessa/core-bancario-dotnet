@@ -1,3 +1,4 @@
+using CoreBanking.Ledger.Application.Idempotency;
 using CoreBanking.Ledger.Infrastructure.Persistence;
 
 using Microsoft.EntityFrameworkCore;
@@ -8,6 +9,7 @@ using Microsoft.Extensions.Logging;
 namespace CoreBanking.Ledger.Infrastructure.Idempotency;
 
 // Deletes idempotency records older than Retention (ADR 0007). A key sent again after that runs the operation again.
+// The other modules' keys never expire: they may resend a posting whose response was lost at any later time.
 public sealed partial class IdempotencyCleanup(
     IServiceScopeFactory scopes, TimeProvider time, ILogger<IdempotencyCleanup> logger)
     : BackgroundService
@@ -32,7 +34,7 @@ public sealed partial class IdempotencyCleanup(
             // Deletes the oldest 1000 straight in the database, without loading the rows. Uses
             // IX_IdempotencyRecords_CreatedAt. The OrderBy makes the batch deterministic, so EF Core does not warn.
             deleted = await db.IdempotencyRecords
-                .Where(r => r.CreatedAt < cutoff)
+                .Where(r => r.CreatedAt < cutoff && !r.Key.StartsWith(IdempotencyRecord.ModuleKeyPrefix))
                 .OrderBy(r => r.CreatedAt)
                 .Take(BatchSize)
                 .ExecuteDeleteAsync(ct);

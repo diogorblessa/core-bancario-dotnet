@@ -236,7 +236,7 @@ Também vão para a DLQ, sem retry, os eventos recusados por regra de negócio: 
 | HTTP | Código | Quando |
 |---|---|---|
 | 400 | `idempotency.key_required` | Escrita sem o header `Idempotency-Key` |
-| 400 | `idempotency.invalid_key` | Header com mais de um valor ou com mais de 100 caracteres |
+| 400 | `idempotency.invalid_key` | Header com mais de um valor, com mais de 100 caracteres ou começando com `module:` (reservado) |
 | 400 | `request.invalid` | JSON malformado, data inválida, número fora do intervalo do tipo ou campo obrigatório ausente no envio do extrato |
 | 404 | `request.route_not_found` | Rota inexistente |
 | 404 | `account.not_found`, `journal_entry.not_found` | Conta ou lançamento inexistente. Nas rotas por código, também uma conta de cliente |
