@@ -62,6 +62,11 @@ namespace CoreBanking.Credit.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly>("RequestedGrantDate")
                         .HasColumnType("date");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -101,6 +106,11 @@ namespace CoreBanking.Credit.Infrastructure.Persistence.Migrations
 
                             b1.Property<DateOnly?>("PaymentPostingDate")
                                 .HasColumnType("date");
+
+                            b1.Property<byte[]>("RowVersion")
+                                .IsConcurrencyToken()
+                                .ValueGeneratedOnAddOrUpdate()
+                                .HasColumnType("rowversion");
 
                             b1.Property<string>("Status")
                                 .IsRequired()

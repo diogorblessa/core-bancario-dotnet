@@ -30,6 +30,10 @@ internal sealed class LoanContractConfiguration : IEntityTypeConfiguration<LoanC
         // SHA-256 in hexadecimal.
         builder.Property(c => c.RequestHash).HasMaxLength(64).IsUnicode(false);
 
+        // Optimistic concurrency: an UPDATE only succeeds if the row still has the version that was read. The
+        // installments have their own, because starting a payment changes only the installment's row.
+        builder.Property<byte[]>("RowVersion").IsRowVersion();
+
         // Installments are saved and loaded with their contract, through the private _installments list.
         builder.OwnsMany(c => c.Installments, installments =>
         {
@@ -40,6 +44,7 @@ internal sealed class LoanContractConfiguration : IEntityTypeConfiguration<LoanC
             // The number comes from the schedule. Without this, EF Core would make it an IDENTITY.
             installments.Property(i => i.Number).ValueGeneratedNever();
             installments.Property(i => i.Status).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
+            installments.Property<byte[]>("RowVersion").IsRowVersion();
         });
         builder.Navigation(c => c.Installments).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
