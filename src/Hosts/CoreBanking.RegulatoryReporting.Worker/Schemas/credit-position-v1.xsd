@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Credit position by customer on a reference date. Inspired by the SCR's Documento 3040, with no claim of
+  conformance. The version is in the file name and in the namespace: a breaking change becomes v2, side by side.
+  What this schema checks is the shape. Sums, CPF check digits and the match with the ledger are checked in code.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="urn:corebanking:credit-position:v1"
+           targetNamespace="urn:corebanking:credit-position:v1"
+           elementFormDefault="qualified">
+
+  <xs:element name="CreditPositionReport">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="Header" type="HeaderType" />
+        <xs:element name="Customer" type="CustomerType" maxOccurs="unbounded" />
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="HeaderType">
+    <xs:sequence>
+      <xs:element name="ReferenceDate" type="xs:date" />
+      <xs:element name="InstitutionCode" type="TextType" />
+      <xs:element name="GeneratedAt" type="xs:dateTime" />
+      <xs:element name="CustomerCount" type="xs:positiveInteger" />
+      <xs:element name="TotalOutstanding" type="AmountType" />
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="CustomerType">
+    <xs:sequence>
+      <xs:element name="Document" type="CpfType" />
+      <xs:element name="Name" type="TextType" />
+      <xs:element name="Total" type="AmountType" />
+      <xs:element name="DueUpTo90Days" type="AmountType" />
+      <xs:element name="DueOver90Days" type="AmountType" />
+      <xs:element name="Overdue" type="AmountType" />
+      <xs:element name="Contract" type="ContractType" maxOccurs="unbounded" />
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="ContractType">
+    <xs:sequence>
+      <xs:element name="ContractId" type="GuidType" />
+      <xs:element name="GrantDate" type="xs:date" />
+      <xs:element name="Outstanding" type="AmountType" />
+      <xs:element name="DueUpTo90Days" type="AmountType" />
+      <xs:element name="DueOver90Days" type="AmountType" />
+      <xs:element name="Overdue" type="AmountType" />
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- Reais with at most 2 decimal places, never negative. xs:decimal takes only a dot as separator. -->
+  <xs:simpleType name="AmountType">
+    <xs:restriction base="xs:decimal">
+      <xs:fractionDigits value="2" />
+      <xs:minInclusive value="0" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- [0-9], not \d: in XSD \d is any Unicode digit, so Arabic-Indic digits would pass. Check digits: in code. -->
+  <xs:simpleType name="CpfType">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[0-9]{11}" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="GuidType">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="TextType">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1" />
+    </xs:restriction>
+  </xs:simpleType>
+
+</xs:schema>

@@ -9,4 +9,8 @@
     <PackageReference Include="Microsoft.Extensions.Http.Resilience" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Schemas\credit-position-v1.xsd" LogicalName="credit-position-v1.xsd" />
+  </ItemGroup>
+
 </Project>
