@@ -62,6 +62,7 @@ docker compose up
 - O serviço de conciliação sobe em `http://localhost:8082`, com database própria ([ADR 0011](docs/adr/0011-extracao-da-conciliacao-para-servico-proprio.md)). Health check em `http://localhost:8082/health`.
 - O SQL Server fica em `localhost:1433` (usuário `sa`). A senha padrão de desenvolvimento está em [`.env.example`](.env.example). Para trocar, copie o arquivo para `.env`.
 - O RabbitMQ fica em `localhost:5672`, e o painel de gestão em `http://localhost:15672`. Usuário e senha padrão também estão no [`.env.example`](.env.example).
+- O Floci, emulador do S3, fica em `http://localhost:4566`, com o bucket `regulatory-reports` já criado. Ele aceita qualquer credencial não vazia, por exemplo `test`/`test`.
 
 Testes:
 
