@@ -33,7 +33,7 @@ jobs:
       - name: Docker build
         run: docker compose build
 
-      # Same flow as a fresh clone: database, broker, both migrators, the API and the reconciliation service.
+      # Same flow as a fresh clone: database, broker, the migrators, the API and the reconciliation service.
       # curl retries while each host starts.
       - name: Compose smoke test
         run: |
