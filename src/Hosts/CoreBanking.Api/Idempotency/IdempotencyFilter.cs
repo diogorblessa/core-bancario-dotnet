@@ -30,6 +30,12 @@ internal sealed class IdempotencyFilter : IEndpointFilter
                 $"Header {KeyHeader} must have one value with at most {IdempotencyRecord.MaxKeyLength} characters.");
         }
 
+        if (key.StartsWith(IdempotencyRecord.ModuleKeyPrefix, StringComparison.Ordinal))
+        {
+            return BadRequest(
+                "idempotency.invalid_key", $"Header {KeyHeader} must not start with '{IdempotencyRecord.ModuleKeyPrefix}'.");
+        }
+
         context.HttpContext.Features.Set(new IdempotencyRequest(key, await HashAsync(request)));
 
         return await next(context);

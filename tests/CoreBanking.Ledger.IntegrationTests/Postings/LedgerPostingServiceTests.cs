@@ -1,7 +1,10 @@
+using System.Net.Http.Json;
+
 using CoreBanking.Ledger.Contracts.Accounts;
 using CoreBanking.Ledger.Contracts.Postings;
 using CoreBanking.Ledger.Domain;
 using CoreBanking.Ledger.Domain.Accounts;
+using CoreBanking.Ledger.IntegrationTests.Api;
 using CoreBanking.Ledger.IntegrationTests.Infrastructure;
 
 using Microsoft.EntityFrameworkCore;
@@ -68,6 +71,28 @@ public sealed class LedgerPostingServiceTests(SqlServerFixture fixture)
         await _service.PostAsync(request, key, ct);
 
         await AssertRejectedAsync("idempotency.key_reuse_mismatch", Grant(accountCode, 200m), key, ct);
+    }
+
+    // An HTTP client could guess a module's key and use it first. The module's posting must still go through.
+    [Fact]
+    public async Task KeyAlreadyUsedOverHttp_DoesNotBlockThePosting()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = fixture.CreateApiClient();
+        var customer = await client.CreateCustomerAsync(ct);
+        var key = NewKey();
+        using var deposit = new HttpRequestMessage(HttpMethod.Post, "/deposits");
+        deposit.Content = JsonContent.Create(
+            new { accountId = customer.AccountId, amount = 10m, externalReference = "EXT-MODULE-KEY" });
+        deposit.Headers.Add("Idempotency-Key", key);
+        (await client.SendAsync(deposit, ct)).EnsureSuccessStatusCode();
+
+        var result = await _service.PostAsync(Grant(customer.AccountCode, 100m), key, ct);
+
+        Assert.False(result.Replayed);
+        await using var scope = fixture.CreateScope();
+        Assert.Equal(110m, (await scope.Accounts.GetByCodeAsync(customer.AccountCode, ct)).CurrentBalance.Amount);
+        Assert.NotNull(await scope.Idempotency.FindAsync($"module:{key}", ct));
     }
 
     [Fact]

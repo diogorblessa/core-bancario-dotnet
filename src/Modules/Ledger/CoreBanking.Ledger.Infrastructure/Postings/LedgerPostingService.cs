@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 
 using CoreBanking.Ledger.Application.Abstractions;
+using CoreBanking.Ledger.Application.Idempotency;
 using CoreBanking.Ledger.Application.Postings;
 using CoreBanking.Ledger.Contracts.Postings;
 using CoreBanking.Ledger.Domain;
@@ -26,7 +27,7 @@ internal sealed class LedgerPostingService(IdempotentExecutor executor) : ILedge
         try
         {
             var result = await executor.ExecuteAsync<PostByCodesHandler, PostingResult>(
-                idempotencyKey,
+                IdempotencyRecord.ModuleKeyPrefix + idempotencyKey,
                 Hash(request),
                 Created,
                 (handler, token) => handler.HandleAsync(command, token),

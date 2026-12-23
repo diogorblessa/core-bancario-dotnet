@@ -35,12 +35,25 @@ public sealed class IdempotencyCleanupTests(SqlServerFixture fixture)
         Assert.NotNull(await reader.Idempotency.FindAsync(key, ct));
     }
 
+    // A module may resend a posting whose response was lost long ago. Without its record, it would be posted twice.
+    [Fact]
+    public async Task ExpiredModuleRecord_IsKept()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var key = await SaveRecordAsync(age: TimeSpan.FromDays(8), ct, keyPrefix: "module:");
+
+        await CreateCleanup().DeleteExpiredAsync(ct);
+
+        await using var reader = fixture.CreateScope();
+        Assert.NotNull(await reader.Idempotency.FindAsync(key, ct));
+    }
+
     private IdempotencyCleanup CreateCleanup() =>
         new(fixture.Scopes, TimeProvider.System, NullLogger<IdempotencyCleanup>.Instance);
 
-    private async Task<string> SaveRecordAsync(TimeSpan age, CancellationToken ct)
+    private async Task<string> SaveRecordAsync(TimeSpan age, CancellationToken ct, string keyPrefix = "")
     {
-        var key = Guid.NewGuid().ToString();
+        var key = $"{keyPrefix}{Guid.NewGuid()}";
         var createdAt = TimeProvider.System.GetUtcNow() - age;
 
         await using var scope = fixture.CreateScope();

@@ -37,6 +37,19 @@ public sealed class IdempotencyTests(SqlServerFixture fixture)
         await response.AssertProblemAsync(400, "idempotency.invalid_key", ct);
     }
 
+    // Reserved for the other modules' in-process calls.
+    [Fact]
+    public async Task Post_WithModuleKeyPrefix_Returns400()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var customer = await _client.CreateCustomerAsync(ct);
+
+        var response = await PostAsync("/deposits", Deposit(customer.AccountId, 100m), $"module:{NewKey()}", ct);
+
+        await response.AssertProblemAsync(400, "idempotency.invalid_key", ct);
+        Assert.Equal("0.00", await BalanceAsync(customer.AccountId, ct));
+    }
+
     [Fact]
     public async Task SameKeySameBody_ReturnsOriginalResponse_AndPostsOnce()
     {
