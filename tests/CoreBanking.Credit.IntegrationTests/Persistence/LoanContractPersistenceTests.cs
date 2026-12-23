@@ -105,7 +105,8 @@ public sealed class LoanContractPersistenceTests(CreditFixture fixture)
         Assert.DoesNotContain(rejected.Id, found);
     }
 
-    // Each GetOutstanding test uses its own past year, so contracts saved by other tests are after its asOf.
+    // The GetOutstanding tests share the database, in any order. Each uses its own past year and settles its contracts
+    // before the next test's asOf. This one has the latest year, so its contracts can stay open.
     [Fact]
     public async Task GetOutstanding_ExcludesGrantedAfterAsOfAndRejected()
     {
@@ -144,9 +145,9 @@ public sealed class LoanContractPersistenceTests(CreditFixture fixture)
     public async Task GetOutstanding_PagesByGrantDate()
     {
         var asOf = new DateOnly(1999, 12, 31);
-        var first = Granted(new DateOnly(1999, 1, 1));
-        var second = Granted(new DateOnly(1999, 1, 2));
-        var third = Granted(new DateOnly(1999, 1, 3));
+        var first = Settled(new DateOnly(1999, 1, 1), lastPaymentOn: asOf.AddDays(1));
+        var second = Settled(new DateOnly(1999, 1, 2), lastPaymentOn: asOf.AddDays(1));
+        var third = Settled(new DateOnly(1999, 1, 3), lastPaymentOn: asOf.AddDays(1));
         await SaveAsync(third, first, second);
 
         var page1 = await QueryAsync(r => r.GetOutstandingAsync(asOf, 1, 2, Ct));
