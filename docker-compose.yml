@@ -1,6 +1,7 @@
 name: core-bancario
 
-# Same connection string for the migrator and the API (YAML anchor).
+# Same connection string for the migrators and the API (YAML anchor). The credit module uses the ledger's database,
+# in its own schema.
 x-ledger-connection: &ledger-connection "Server=sqlserver,1433;Database=CoreBanking;User Id=sa;Password=${MSSQL_SA_PASSWORD:-CoreBanking_Dev_2026!};TrustServerCertificate=True"
 
 # The reconciliation service owns its own database, in the same SQL Server container. The migrator creates it.
@@ -61,6 +62,19 @@ services:
       sqlserver:
         condition: service_healthy
 
+  # Runs once: applies the credit migrations and exits with code 0. After the ledger's migrator, which creates the
+  # database both share.
+  credit-migrator:
+    build:
+      context: .
+      dockerfile: src/Hosts/CoreBanking.Api/Dockerfile
+      target: credit-migrator
+    environment:
+      ConnectionStrings__Credit: *ledger-connection
+    depends_on:
+      ledger-migrator:
+        condition: service_completed_successfully
+
   api:
     build:
       context: .
@@ -68,6 +82,7 @@ services:
       target: runtime
     environment:
       ConnectionStrings__Ledger: *ledger-connection
+      ConnectionStrings__Credit: *ledger-connection
       # No depends_on for rabbitmq: the API starts without the broker and the relay retries every second.
       ConnectionStrings__RabbitMq: *rabbitmq-connection
     ports:
@@ -76,6 +91,8 @@ services:
       sqlserver:
         condition: service_healthy
       ledger-migrator:
+        condition: service_completed_successfully
+      credit-migrator:
         condition: service_completed_successfully
 
   # Runs once: creates the reconciliation database if needed, applies its migrations and exits with code 0.
