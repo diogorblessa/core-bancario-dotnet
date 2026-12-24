@@ -25,7 +25,7 @@ COPY .config/dotnet-tools.json .config/
 RUN dotnet tool restore
 RUN dotnet ef migrations bundle     --project src/Modules/Reconciliation/CoreBanking.Reconciliation.Infrastructure     --startup-project src/Modules/Reconciliation/CoreBanking.Reconciliation.Infrastructure     --configuration Release     --output /bundle/reconciliation-migrator
 
-FROM mcr.microsoft.com/dotnet/runtime:10.0.15@sha256:116e9caba2b281671b9157a5ca8d1171ec0868b5cd00272500ab13a6dc384a48 AS migrator
+FROM mcr.microsoft.com/dotnet/runtime:11.0.1@sha256:1799541dc189be2b0f17890bfa9900572769342657518de4d0fc2ceba36e76c1 AS migrator
 WORKDIR /app
 COPY --from=migrator-build /bundle/reconciliation-migrator .
 USER $APP_UID
