@@ -49,7 +49,8 @@ flowchart LR
 | 1 | Ledger: partidas dobradas, idempotência, concorrência, períodos contábeis, outbox | ✅ Concluída |
 | 2 | Conciliação: RabbitMQ, outbox relay, retry, dead-letter, extração para serviço próprio | ✅ Concluída |
 | 3 | Crédito e relatório regulatório: Worker Service, validação, XML, upload para S3 | ✅ Concluída |
-| 4 | Frontend React + TypeScript e deploy curto na AWS | — |
+| 4 | Login, frontend e AWS: Keycloak (OIDC), OpenAPI, telas de back office em React + TypeScript e deploy curto na AWS | 🚧 Em construção |
+| 5 | Observabilidade: OpenTelemetry, com tracing entre a API, o relay e a conciliação | — |
 
 ## Como rodar
 
