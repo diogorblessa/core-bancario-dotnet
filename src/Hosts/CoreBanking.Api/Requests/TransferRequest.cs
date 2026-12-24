@@ -4,5 +4,5 @@ public sealed record TransferRequest(
     Guid FromAccountId,
     Guid ToAccountId,
     decimal Amount,
-    DateOnly? BookingDate,
-    string? Description);
+    DateOnly? BookingDate = null,
+    string? Description = null);

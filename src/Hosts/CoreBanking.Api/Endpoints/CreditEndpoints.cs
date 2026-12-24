@@ -15,10 +15,19 @@ public static class CreditEndpoints
 {
     public static IEndpointRouteBuilder MapCreditEndpoints(this IEndpointRouteBuilder app)
     {
-        var writes = app.MapGroup("/loans").AddEndpointFilter<IdempotencyFilter>();
+        // Both writes read a body and look up a customer or a contract, so they share every error.
+        var writes = app.MapGroup("/loans")
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
         writes.MapPost(string.Empty, GrantAsync);
         writes.MapPost("/{id:guid}/payments", PayAsync);
-        app.MapGet("/loans", GetLoansAsync);
+        app.MapGet("/loans", GetLoansAsync)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         return app;
     }

@@ -25,9 +25,16 @@ public static class ReconciliationEndpoints
         // No antiforgery: it protects forms posted by a browser with a session cookie, and this API has neither.
         app.MapPost("/statements", UploadStatementAsync)
             .WithMetadata(new RequestSizeLimitAttribute(MaxStatementSize))
-            .DisableAntiforgery();
+            .DisableAntiforgery()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-        app.MapGet("/reconciliations", GetReconciliationAsync);
+        app.MapGet("/reconciliations", GetReconciliationAsync)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         return app;
     }

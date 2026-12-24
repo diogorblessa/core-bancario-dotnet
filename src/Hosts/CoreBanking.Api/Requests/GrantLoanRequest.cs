@@ -5,5 +5,5 @@ namespace CoreBanking.Api.Requests;
 public sealed record GrantLoanRequest(
     Guid CustomerId,
     decimal Principal,
-    DateOnly? GrantDate,
-    IReadOnlyList<ScheduledInstallment>? Installments);
+    IReadOnlyList<ScheduledInstallment>? Installments,
+    DateOnly? GrantDate = null);

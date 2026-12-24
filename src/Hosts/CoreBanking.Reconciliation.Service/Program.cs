@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json.Serialization;
 
 using CoreBanking.Reconciliation.Infrastructure;
@@ -5,8 +6,10 @@ using CoreBanking.Reconciliation.Infrastructure.Persistence;
 using CoreBanking.Reconciliation.Service.Endpoints;
 using CoreBanking.Reconciliation.Service.ErrorHandling;
 using CoreBanking.Reconciliation.Service.Json;
+using CoreBanking.Reconciliation.Service.OpenApi;
 
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 // The reconciliation in its own process and database. It only composes the module: the behavior lives in
 // CoreBanking.Reconciliation.*, and the ledger's data arrives only through RabbitMQ.
@@ -47,6 +50,14 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
     options.SerializerOptions.Converters.Add(new TwoDecimalPlacesConverter());
 });
+builder.Services.AddOpenApi(options => options.AddSchemaTransformer<ContractSchemaTransformer>());
+
+// The build starts this program to write the document (Microsoft.Extensions.ApiDescription.Server). Without this, the
+// RabbitMQ consumer and the inbox cleanup would run during the build.
+if (Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider")
+{
+    builder.Services.RemoveAll<IHostedService>();
+}
 
 var app = builder.Build();
 
@@ -59,5 +70,12 @@ app.UseStatusCodePages();
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 app.MapReconciliationEndpoints();
+
+// Off by default: on in the compose and in Development.
+if (app.Configuration.GetValue<bool>("OpenApi:Enabled"))
+{
+    app.MapOpenApi();
+    app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "CoreBanking.Reconciliation.Service"));
+}
 
 app.Run();

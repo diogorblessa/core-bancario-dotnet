@@ -26,19 +26,56 @@ public static class LedgerEndpoints
 {
     public static IEndpointRouteBuilder MapLedgerEndpoints(this IEndpointRouteBuilder app)
     {
-        var writes = app.MapGroup(string.Empty).AddEndpointFilter<IdempotencyFilter>();
-        writes.MapPost("/customers", CreateCustomerAsync);
-        writes.MapPost("/deposits", DepositAsync);
-        writes.MapPost("/withdrawals", WithdrawAsync);
-        writes.MapPost("/transfers", TransferAsync);
-        writes.MapPost("/journal-entries/{id:guid}/reversal", ReverseAsync);
-        writes.MapPost("/accounts/{id:guid}/close", CloseAccountAsync);
-        writes.MapPost("/periods/{period}/close", ClosePeriodAsync);
-        app.MapGet("/periods/{period}", GetPeriodAsync);
-        app.MapGet("/accounts/{id:guid}/balance", GetBalanceAsync);
-        app.MapGet("/accounts/{id:guid}/entries", GetEntriesAsync);
-        app.MapGet("/accounts/by-code/{code}/entries", GetDayEntriesAsync);
-        app.MapGet("/accounts/by-code/{code}/balance", GetBalanceByCodeAsync);
+        // Every write can answer 400 (key or body), 409 (conflict) and 422 (rule). IdempotentResponse hides the type of
+        // the body from the OpenAPI generator, so each route declares it.
+        var writes = app.MapGroup(string.Empty)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+        writes.MapPost("/customers", CreateCustomerAsync)
+            .Produces<CustomerCreated>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType);
+        writes.MapPost("/deposits", DepositAsync)
+            .Produces<PostingResult>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType);
+        writes.MapPost("/withdrawals", WithdrawAsync)
+            .Produces<PostingResult>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType);
+        writes.MapPost("/transfers", TransferAsync)
+            .Produces<PostingResult>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType);
+        writes.MapPost("/journal-entries/{id:guid}/reversal", ReverseAsync)
+            .Produces<PostingResult>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType);
+        writes.MapPost("/accounts/{id:guid}/close", CloseAccountAsync)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        writes.MapPost("/periods/{period}/close", ClosePeriodAsync)
+            .Produces<AccountingPeriodView>(StatusCodes.Status200OK);
+
+        app.MapGet("/periods/{period}", GetPeriodAsync)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+        app.MapGet("/accounts/{id:guid}/balance", GetBalanceAsync)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+        app.MapGet("/accounts/{id:guid}/entries", GetEntriesAsync)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+        app.MapGet("/accounts/by-code/{code}/entries", GetDayEntriesAsync)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+        app.MapGet("/accounts/by-code/{code}/balance", GetBalanceByCodeAsync)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         return app;
     }
