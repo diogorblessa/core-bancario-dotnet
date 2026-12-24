@@ -343,9 +343,10 @@ flowchart LR
 | Método e rota (porta 8082) | O que faz | Sucesso |
 |---|---|---|
 | `POST /statements` | Recebe o extrato de uma data (multipart com `date` e `file`, CSV de até 5 MB e 50.000 linhas) e concilia a data. Reenviar a mesma data substitui o extrato | `200` com a conciliação da data (primeira página) |
-| `GET /reconciliations?date=yyyy-MM-dd&page=1&pageSize=50` | Conciliação de uma data: `summary` com a contagem de cada status e `totalItems` contam a data inteira; `items` traz só a página pedida (até 200 por página) | `200` |
+| `GET /reconciliations?date=yyyy-MM-dd&status=AmountMismatch&page=1&pageSize=50` | Conciliação de uma data. `status` é opcional e pode se repetir. `summary` conta cada status na data inteira; `totalItems` e `items` seguem o filtro, e `items` traz só a página pedida (até 200 por página) | `200` |
 
 - **Extrato:** CSV em UTF-8 com o cabeçalho `external_reference,date,amount`, a data de todas as linhas igual à do envio e o valor com ponto decimal e até 2 casas (`-40.50`). Uma linha inválida recusa o arquivo inteiro, e o extrato anterior da data continua valendo. Um arquivo só com o cabeçalho é um extrato vazio: substitui o anterior, e todo item do ledger da data vira `MissingInStatement`. O CSV não tem aspas, então uma referência com vírgula não cabe no extrato e o item dela fica sempre `MissingInStatement`. A resposta traz as 100 primeiras linhas inválidas em `errors` (`[{ "line": 3, "code": "invalid_amount" }]`, contando o cabeçalho como linha 1) e o total em `invalidLineCount`.
+- **Item:** `difference` é o extrato menos o razão, com o lado ausente valendo zero. A mesma referência pode se repetir numa data, então o que identifica um item é a data, a referência e a `position`.
 - **Sem `Idempotency-Key`:** reenviar o extrato de uma data substitui o anterior, então repetir o envio já é seguro.
 
 ### Roteiro: os 4 status
@@ -515,7 +516,7 @@ No PowerShell, o código de saída do último comando fica em `$LASTEXITCODE`; n
 |---|---|---|
 | 400 | `idempotency.key_required` | Escrita sem o header `Idempotency-Key` |
 | 400 | `idempotency.invalid_key` | Header com mais de um valor, com mais de 100 caracteres ou começando com `module:` (reservado) |
-| 400 | `request.invalid` | JSON malformado, data inválida, número fora do intervalo do tipo ou campo obrigatório ausente no envio do extrato |
+| 400 | `request.invalid` | JSON malformado, data inválida, número fora do intervalo do tipo, `status` desconhecido no filtro da conciliação ou campo obrigatório ausente no envio do extrato |
 | 401 | `auth.unauthenticated` | Sem token, ou token vencido, de outro emissor ou para outra API. Sem token, também numa rota inexistente |
 | 403 | `auth.forbidden` | Token válido, mas o papel não permite a operação |
 | 404 | `request.route_not_found` | Rota inexistente |

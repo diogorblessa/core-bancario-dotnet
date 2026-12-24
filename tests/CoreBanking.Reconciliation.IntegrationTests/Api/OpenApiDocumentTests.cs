@@ -40,7 +40,7 @@ public sealed class OpenApiDocumentTests
     {
         var schemas = await GetSchemasAsync();
 
-        var amount = schemas["ReconciliationResult"]!["properties"]!["ledgerAmount"]!;
+        var amount = schemas["ReconciliationItemView"]!["properties"]!["ledgerAmount"]!;
 
         Assert.Equal(["null", "number"], amount["type"]!.AsArray().Select(type => type!.GetValue<string>()).Order());
         Assert.Equal(0.01m, amount["multipleOf"]!.GetValue<decimal>());

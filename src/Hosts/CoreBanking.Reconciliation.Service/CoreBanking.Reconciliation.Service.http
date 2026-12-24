@@ -114,12 +114,20 @@ CONC-0002,2026-11-20,201.00
 EXTRA-0001,2026-11-20,50.00
 --ExtratoBoundary--
 
-### Consulta a conciliação da data: summary e totalItems contam a data inteira, items traz a página
+### Consulta a conciliação da data: summary conta a data inteira, items traz a página
 GET {{baseUrl}}/reconciliations?date={{date}}&page=1&pageSize=2
 Authorization: Bearer {{opsToken.response.body.$.access_token}}
 
 ### Segunda página: os 2 pares restantes, com o mesmo summary
 GET {{baseUrl}}/reconciliations?date={{date}}&page=2&pageSize=2
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
+
+### Só as divergências de dois status: summary continua com a data inteira, totalItems segue o filtro
+GET {{baseUrl}}/reconciliations?date={{date}}&status=AmountMismatch&status=MissingInLedger
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
+
+### Erro: status desconhecido → 400 request.invalid
+GET {{baseUrl}}/reconciliations?date={{date}}&status=Pendente
 Authorization: Bearer {{opsToken.response.body.$.access_token}}
 
 ### Erro: linhas inválidas → 422 statement.invalid_lines, com errors e invalidLineCount

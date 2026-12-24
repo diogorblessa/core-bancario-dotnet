@@ -135,6 +135,89 @@ public sealed class ReconciliationEndpointTests(ReconciliationFixture fixture) :
         Assert.Equal("query.invalid_page_size", problem!.Extensions["code"]?.ToString());
     }
 
+    // One upload with an item of each divergence and a matched one. The summary still counts the four.
+    [Fact]
+    public async Task Get_WithTwoStatuses_ReturnsOnlyThose()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SaveOneOfEachStatusAsync(new DateOnly(2026, 4, 6), ct);
+
+        var view = await ReadAsync(await _api.CreateClient().GetAsync(
+            "/reconciliations?date=2026-04-06&status=AmountMismatch&status=MissingInLedger", ct));
+
+        Assert.Equal(
+            [("B", "AmountMismatch"), ("C", "MissingInLedger")],
+            view.GetProperty("items").EnumerateArray()
+                .Select(i => (i.GetProperty("externalReference").GetString(), i.GetProperty("status").GetString())));
+        Assert.Equal(2, view.GetProperty("totalItems").GetInt32());
+        Assert.All(view.GetProperty("summary").EnumerateObject(), status => Assert.Equal(1, status.Value.GetInt32()));
+    }
+
+    // Enums also parse from numbers, so a number that is no status must be refused too.
+    [Theory]
+    [InlineData("Unknown")]
+    [InlineData("99")]
+    public async Task Get_WithUnknownStatus_Returns400(string status)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SaveOneOfEachStatusAsync(new DateOnly(2026, 4, 7), ct);
+
+        var response = await _api.CreateClient().GetAsync($"/reconciliations?date=2026-04-07&status={status}", ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(ct);
+        Assert.Equal("request.invalid", problem!.Extensions["code"]?.ToString());
+    }
+
+    // Date, reference and position identify an item: the screen puts them in its address.
+    [Fact]
+    public async Task Get_RepeatedReference_ItemsHaveDistinctPositions()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await UploadAsync("2026-04-08", "R,2026-04-08,10.00\nR,2026-04-08,20.00\n", ct);
+
+        var view = await ReadAsync(await _api.CreateClient().GetAsync("/reconciliations?date=2026-04-08", ct));
+
+        Assert.Equal(
+            [("R", 0), ("R", 1)],
+            view.GetProperty("items").EnumerateArray()
+                .Select(i => (i.GetProperty("externalReference").GetString(), i.GetProperty("position").GetInt32())));
+    }
+
+    [Fact]
+    public async Task Get_ItemsCarryDifference()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SaveOneOfEachStatusAsync(new DateOnly(2026, 4, 9), ct);
+
+        var view = await ReadAsync(await _api.CreateClient().GetAsync("/reconciliations?date=2026-04-09", ct));
+
+        Assert.Equal(
+            [("A", "0.00"), ("B", "1.00"), ("C", "50.00"), ("D", "-300.00")],
+            view.GetProperty("items").EnumerateArray()
+                .Select(i => (i.GetProperty("externalReference").GetString(), i.GetProperty("difference").GetRawText())));
+    }
+
+    // A matched, B with another amount, C only in the statement, D only in the ledger.
+    private async Task SaveOneOfEachStatusAsync(DateOnly date, CancellationToken ct)
+    {
+        await ProcessDepositAsync("A", 10m, date, ct);
+        await ProcessDepositAsync("B", 200m, date, ct);
+        await ProcessDepositAsync("D", 300m, date, ct);
+        await UploadAsync($"{date:yyyy-MM-dd}", $"A,{date:yyyy-MM-dd},10.00\nB,{date:yyyy-MM-dd},201.00\nC,{date:yyyy-MM-dd},50.00\n", ct);
+    }
+
+    private async Task UploadAsync(string date, string lines, CancellationToken ct)
+    {
+        using var content = new MultipartFormDataContent
+        {
+            { new StringContent(date), "date" },
+            { new ByteArrayContent(Encoding.UTF8.GetBytes($"external_reference,date,amount\n{lines}")), "file", "extrato.csv" },
+        };
+        var response = await _api.CreateClient().PostAsync("/statements", content, ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     private async Task ProcessDepositAsync(string reference, decimal amount, DateOnly date, CancellationToken ct)
     {
         var posted = new JournalEntryPosted(

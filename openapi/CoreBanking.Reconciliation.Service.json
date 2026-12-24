@@ -133,6 +133,16 @@
             }
           },
           {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/ReconciliationStatus"
+              }
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "schema": {
@@ -261,14 +271,16 @@
           }
         }
       },
-      "ReconciliationResult": {
+      "ReconciliationItemView": {
         "required": [
           "date",
           "externalReference",
+          "position",
           "status",
           "journalEntryId",
           "ledgerAmount",
-          "statementAmount"
+          "statementAmount",
+          "difference"
         ],
         "type": "object",
         "properties": {
@@ -278,6 +290,10 @@
           },
           "externalReference": {
             "type": "string"
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
           },
           "status": {
             "$ref": "#/components/schemas/ReconciliationStatus"
@@ -302,6 +318,10 @@
               "null",
               "number"
             ]
+          },
+          "difference": {
+            "multipleOf": 0.01,
+            "type": "number"
           }
         }
       },
@@ -355,7 +375,7 @@
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ReconciliationResult"
+              "$ref": "#/components/schemas/ReconciliationItemView"
             }
           }
         }
