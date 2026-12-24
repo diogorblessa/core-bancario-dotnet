@@ -15,6 +15,10 @@
 
 @baseUrl = http://localhost:8080
 
+# Só para a última seção (roteiro do relatório regulatório): o journalEntryId da
+# concessão a estornar, copiado da consulta às partidas da 1.6.1 nessa seção.
+@concessao = cole-aqui-o-journalEntryId
+
 ### Prontidão: a API responde e alcança o banco
 GET {{baseUrl}}/health/ready
 
@@ -242,3 +246,33 @@ Idempotency-Key: exemplo-emprestimo-periodo-fechado
     { "dueDate": "2026-02-15", "amount": 100.00 }
   ]
 }
+
+### ---------------------------------------------------------------------------
+# Roteiro do relatório regulatório (README). À parte do fluxo acima: rode num banco
+# novo, depois do seeder da carteira fictícia e do relatório do mês fechado.
+# As datas são de dezembro de 2026: 2026-11 é o último mês completo, que o seeder
+# deixa aberto. Em outro mês, troque as datas.
+
+### Um contrato com saldo devedor no fim do mês aberto: guarde contractId e grantDate
+# @name carteira
+GET {{baseUrl}}/loans?asOf=2026-11-30&page=1&pageSize=1
+
+### Partidas da 1.6.1 na data da concessão desse contrato. A concessão é a linha
+# Debit com externalReference loan-{contractId}: copie o journalEntryId dela para
+# a variável @concessao, no topo do arquivo.
+GET {{baseUrl}}/accounts/by-code/1.6.1/entries?date={{carteira.response.body.$[0].grantDate}}
+
+### Estorna a concessão com data contábil no mês aberto → 201. O ledger aceita, mas
+# o contrato continua com o saldo devedor no Credit (ADR 0012).
+POST {{baseUrl}}/journal-entries/{{concessao}}/reversal
+Content-Type: application/json
+Idempotency-Key: roteiro-estorno-concessao
+
+{
+  "bookingDate": "2026-11-20"
+}
+
+### Fecha 2026-11. Daqui em diante, o relatório desse mês é recusado com
+# position.ledger_mismatch: a 1.6.1 caiu o valor do principal, e a carteira não.
+POST {{baseUrl}}/periods/2026-11/close
+Idempotency-Key: roteiro-fechamento-2026-11
