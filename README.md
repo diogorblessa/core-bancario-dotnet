@@ -21,6 +21,7 @@ flowchart LR
     MQ[[RabbitMQ]]
     S3[(Floci / S3)]
     UI[Frontend React<br/>fase 4]
+    KC[Keycloak<br/>fase 4]
 
     L -- outbox --> DB
     L -- relay publica eventos --> MQ
@@ -30,6 +31,8 @@ flowchart LR
     W -- upload do arquivo --> S3
     UI -- HTTP --> Monolito
     UI -- HTTP --> R
+    UI -- login --> KC
+    W -- pede token --> KC
     L --- DB
     C --- DB
     R --- DBR
@@ -87,7 +90,7 @@ Cada database do sistema tem dois logins: o do migrator, que altera o schema, e 
 
 ### Login local
 
-O [Keycloak](https://www.keycloak.org/) é o servidor de identidade (OpenID Connect). O compose sobe com o realm `core-banking` pronto, a partir de [`keycloak/core-banking-realm.json`](keycloak/core-banking-realm.json). **As APIs ainda não conferem o token:** por enquanto, só o provedor está no ar.
+O [Keycloak](https://www.keycloak.org/) é o servidor de identidade (OpenID Connect). O compose sobe com o realm `core-banking` pronto, a partir de [`keycloak/core-banking-realm.json`](keycloak/core-banking-realm.json). As duas APIs só respondem a quem manda um access token dele, e decidem pelo papel que vem no token ([ADR 0013](docs/adr/0013-login-com-keycloak-e-oidc.md)).
 
 | Usuário | Senha | Papel |
 |---|---|---|
@@ -100,17 +103,39 @@ O [Keycloak](https://www.keycloak.org/) é o servidor de identidade (OpenID Conn
 | `core-banking-operations` | Máquina, client credentials | `operator`, `supervisor` | `core-banking-api`, `reconciliation-service` |
 | `regulatory-reporting-worker` | Máquina, client credentials | `reporting` | `core-banking-api` |
 
+O que cada papel pode:
+
+| Rota | `analyst` | `supervisor` | `operator` | `reporting` |
+|---|---|---|---|---|
+| Leituras do ledger e da conciliação | sim | sim | sim | sim |
+| `GET /loans` (CPF completo) | não | não | não | sim |
+| `POST /periods/{yyyy-MM}/close` | não | sim | não | não |
+| Demais escritas do ledger e do crédito, e `POST /statements` | não | não | sim | não |
+
+- Só `/health`, `/health/ready` e a [documentação da API](#documentação-da-api) respondem sem token. Uma rota nova já nasce fechada: sem política declarada, ela ainda exige um dos quatro papéis.
 - **As senhas e os segredos são fictícios e públicos.** Só valem neste compose, com as portas no `127.0.0.1`. Todos estão no [`.env.example`](.env.example), inclusive o do console de administração (`http://localhost:8180/admin`, usuário `admin`).
 - **O realm só é importado quando ainda não existe.** Uma mudança no arquivo do realm, nos segredos ou nas senhas pede `docker compose down -v`, que apaga também os dados do ledger e da conciliação.
 - O access token vale 5 minutos, e a sessão ociosa, 30. Os papéis vêm no claim `roles`.
 - Cinco senhas erradas seguidas bloqueiam o usuário por 1 minuto. A espera cresce se os erros continuarem, até 15 minutos.
 - O emissor (`iss`) é sempre `http://localhost:8180/realms/core-banking`, inclusive para os containers, que pedem o token em `http://keycloak:8080`. O CI pede um token pelos dois endereços e confere `iss`, `aud`, `azp` e `roles`.
 
-Um token de máquina:
+Para chamar a API como máquina, peça um token e mande-o no header `Authorization`. No bash:
 
 ```bash
 curl -d grant_type=client_credentials -d client_id=core-banking-operations -d client_secret=operations-dev-secret-2026 http://localhost:8180/realms/core-banking/protocol/openid-connect/token
+TOKEN=cole-aqui-o-access_token
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/periods/2026-01
 ```
+
+No PowerShell:
+
+```powershell
+$body = @{ grant_type = "client_credentials"; client_id = "core-banking-operations"; client_secret = "operations-dev-secret-2026" }
+$token = (Invoke-RestMethod -Method Post -Body $body http://localhost:8180/realms/core-banking/protocol/openid-connect/token).access_token
+Invoke-RestMethod -Headers @{ Authorization = "Bearer $token" } http://localhost:8080/periods/2026-01
+```
+
+Para chamar como pessoa, use o botão *Authorize* do [Swagger UI](#documentação-da-api) e entre com um dos dois usuários.
 
 ### Imagens e Actions fixadas
 
@@ -119,7 +144,7 @@ Uma tag de imagem (`2025-latest`, `10.0`) ou de Action (`@v4`) pode passar a apo
 - O [`scripts/check-pinned.sh`](scripts/check-pinned.sh) roda no CI e falha se alguma referência não estiver fixada.
 - O [Dependabot](.github/dependabot.yml) abre toda semana PRs que atualizam a tag e o digest juntos, para os pacotes NuGet, as imagens dos Dockerfiles e do compose e as Actions.
 - A exceção é a CU do SQL Server. O Dependabot lê `-CU11-GDR1-ubuntu-24.04` como sufixo e não compara CUs, então só atualiza o digest se a Microsoft republicar a mesma tag. A troca de CU é manual, no `docker-compose.yml`, no `db/Dockerfile` e nas fixtures, no mesmo PR.
-- O projeto segue no .NET 10 LTS ([ADR 0004](docs/adr/0004-dotnet-10-lts-como-plataforma.md)): as imagens `dotnet/*` e os pacotes `Microsoft.AspNetCore.*`, `Microsoft.EntityFrameworkCore*`, `Microsoft.Extensions.*` e o `dotnet-ef` recebem só versões de correção e menores, nunca um major novo. Cada um desses conjuntos chega num PR só, porque as versões saem juntas.
+- O projeto segue no .NET 10 LTS ([ADR 0004](docs/adr/0004-dotnet-10-lts-como-plataforma.md)): as imagens `dotnet/*` e os pacotes `Microsoft.AspNetCore.*`, `Microsoft.Bcl.*`, `Microsoft.EntityFrameworkCore*`, `Microsoft.Extensions.*` e o `dotnet-ef` recebem só versões de correção e menores, nunca um major novo. Cada um desses conjuntos chega num PR só, porque as versões saem juntas.
 - As fixtures de teste (Testcontainers) usam as mesmas imagens do compose. O Dependabot não lê C#, então quem aceita um PR que muda uma imagem do compose atualiza a fixture no mesmo PR. O script confere que cada imagem das fixtures, e a do `db/Dockerfile`, é igual à do compose.
 
 Testes:
@@ -128,7 +153,7 @@ Testes:
 dotnet test
 ```
 
-Os testes de domínio e da Application rodam em memória, sem Docker (a Application usa fakes escritos à mão no lugar do banco). Os testes de integração sobem containers reais (SQL Server, RabbitMQ e Floci) com Testcontainers, então o Docker precisa estar rodando. Eles rodam o mesmo `init.sql` do compose, aplicam as migrations com o login do migrator e sobem a API com o login dela, então uma permissão faltando quebra a suíte.
+Os testes de domínio e da Application rodam em memória, sem Docker (a Application usa fakes escritos à mão no lugar do banco). Os testes de integração sobem containers reais (SQL Server, RabbitMQ e Floci) com Testcontainers, então o Docker precisa estar rodando. Eles rodam o mesmo `init.sql` do compose, aplicam as migrations com o login do migrator e sobem a API com o login dela, então uma permissão faltando quebra a suíte. Nenhum teste precisa do Keycloak: eles assinam os próprios tokens, com uma chave criada no processo.
 
 Cobertura de código:
 
@@ -142,7 +167,7 @@ Cada projeto de teste grava um arquivo `.cobertura.xml` em `TestResults/`. Os te
 
 ## Usando a API
 
-O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.http) traz um fluxo completo para a extensão REST Client do VS Code: cadastra dois clientes, deposita, transfere, consulta o saldo numa data, estorna, fecha um período, concede e paga um empréstimo e provoca os erros mais comuns. Execute as requisições de cima para baixo, com o `docker compose up` rodando. A última seção é à parte: é o passo do estorno no [roteiro do relatório regulatório](#roteiro-arquivo-no-bucket-e-relatório-recusado), num banco com a carteira fictícia.
+O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.http) traz um fluxo completo para a extensão REST Client do VS Code: cadastra dois clientes, deposita, transfere, consulta o saldo numa data, estorna, fecha um período, concede e paga um empréstimo e provoca os erros mais comuns. As primeiras requisições pegam os tokens que as outras usam. Execute as requisições de cima para baixo, com o `docker compose up` rodando. A última seção é à parte: é o passo do estorno no [roteiro do relatório regulatório](#roteiro-arquivo-no-bucket-e-relatório-recusado), num banco com a carteira fictícia.
 
 | Método e rota | O que faz | Sucesso |
 |---|---|---|
@@ -162,11 +187,12 @@ O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.htt
 | `POST /loans/{id}/payments` | Paga a próxima parcela em aberto, pelo valor exato (`number`, `amount`, `paymentDate` opcional) | `200` com a parcela `Paid`, ou `202` se ficou `PendingPosting` |
 | `GET /loans?asOf=yyyy-MM-dd&page=1&pageSize=50` | Contratos com saldo devedor na data, com o cliente e o saldo por faixa de vencimento (vencido, até 90 dias, mais de 90 dias) | `200` |
 
+- **Login:** toda rota pede um token, e o papel decide o que ele pode ([Login local](#login-local)).
 - **Data contábil:** depósito, saque, transferência e estorno aceitam `bookingDate`. Sem ele, vale a data de hoje no fuso de São Paulo. No estorno, o corpo inteiro é opcional. A data pode ser retroativa desde que o período esteja aberto ([ADR 0005](docs/adr/0005-data-contabil-com-fechamento-mensal.md)). O calendário começa em `2026-01` ([ADR 0009](docs/adr/0009-periodo-inicial-do-calendario-contabil.md)).
 - **Idempotência:** toda escrita do ledger exige o header `Idempotency-Key` (até 100 caracteres). Reenviar a mesma requisição com a mesma chave devolve a resposta gravada, com o header `Idempotent-Replayed: true`, e não lança de novo. A mesma chave com outro corpo ou outra rota é recusada. ([ADR 0007](docs/adr/0007-idempotencia-por-chave-na-mesma-transacao.md)).
 - **Crédito:** a concessão e o pagamento lançam no ledger sem transação compartilhada com ele. O contrato é gravado pendente antes da chamada; `202` quer dizer que o ledger não respondeu, e um serviço em segundo plano reenvia o lançamento com a mesma chave até ter resposta. Uma recusa do ledger chega como `422` com o código do próprio ledger (por exemplo, `account.insufficient_balance`). Uma data num mês já fechado é recusada antes de gravar o contrato, com o mesmo código que o ledger daria.
 - **Idempotência no crédito:** `POST /loans` grava a chave e o hash no próprio contrato. Reenviar a mesma requisição devolve o contrato no estado atual, e uma concessão recusada devolve de novo o mesmo `422`, com o mesmo código. `POST /loans/{id}/payments` também exige o header, mas o pagamento é reconhecido pela parcela: repetir o pagamento de uma parcela paga ou pendente, com o mesmo valor, devolve o estado atual sem lançar de novo, mesmo com outra chave ou outra data. As rotas do crédito não enviam `Idempotent-Replayed`.
-- **Carteira fictícia:** `dotnet run --project tools/CoreBanking.PortfolioSeeder -- --base-url http://localhost:8080 --seed 2026` preenche um banco vazio, só pela API, com 30 clientes, um depósito para cada, 50 empréstimos concedidos desde `2026-01` e as parcelas vencidas pagas, menos as de uns 10% dos contratos, que ficam em atraso. Depois fecha os períodos de `2026-01` até o penúltimo mês completo e deixa o último aberto. Cada escrita usa uma chave fixa, então rodar de novo no mesmo mês, dentro dos 7 dias em que o ledger guarda as chaves, só repete as respostas. Fechar um período não tem volta: rode num banco que você pode recriar.
+- **Carteira fictícia:** `dotnet run --project tools/CoreBanking.PortfolioSeeder -- --base-url http://localhost:8080 --seed 2026 --client-secret operations-dev-secret-2026` preenche um banco vazio, só pela API, com 30 clientes, um depósito para cada, 50 empréstimos concedidos desde `2026-01` e as parcelas vencidas pagas, menos as de uns 10% dos contratos, que ficam em atraso. Depois fecha os períodos de `2026-01` até o penúltimo mês completo e deixa o último aberto. Cada escrita usa uma chave fixa, então rodar de novo no mesmo mês, dentro dos 7 dias em que o ledger guarda as chaves, só repete as respostas. Fechar um período não tem volta: rode num banco que você pode recriar.
 - **Concorrência:** duas operações na mesma conta ao mesmo tempo não sobrescrevem o saldo uma da outra. A perdedora é repetida automaticamente, até 3 tentativas, e só então a API responde `409` ([ADR 0008](docs/adr/0008-concorrencia-otimista-nas-contas-e-bloqueio-no-calendario.md)).
 
 Como uma escrita é processada:
@@ -208,7 +234,7 @@ Os erros de requisição e de negócio saem como ProblemDetails ([RFC 9457](http
 }
 ```
 
-Os logs da API saem em JSON no console (`docker compose logs api`). O `TraceId` de cada linha de log é o trecho do meio do `traceId` da resposta (`544de755…` no exemplo), então um erro devolvido ao cliente leva direto às linhas de log daquela requisição. As escritas também registram a `IdempotencyKey`. O serviço de conciliação loga no mesmo formato (`docker compose logs reconciliation`), e cada mensagem que vai para a DLQ gera uma linha `Error`.
+Os logs da API saem em JSON no console (`docker compose logs api`). O `TraceId` de cada linha de log é o trecho do meio do `traceId` da resposta (`544de755…` no exemplo), então um erro devolvido ao cliente leva direto às linhas de log daquela requisição. As escritas também registram a `IdempotencyKey`, e toda requisição autenticada, o usuário (`UserId`, o `sub` do token) e o cliente (`ClientId`, o `azp`). O motivo de um token recusado sai no log, e não na resposta. O serviço de conciliação loga no mesmo formato (`docker compose logs reconciliation`), e cada mensagem que vai para a DLQ gera uma linha `Error`.
 
 ### Documentação da API
 
@@ -219,9 +245,10 @@ As duas APIs publicam o próprio contrato em OpenAPI 3.1, gerado do código. Com
 | `CoreBanking.Api` | `http://localhost:8080/swagger` | `http://localhost:8080/openapi/v1.json` |
 | `CoreBanking.Reconciliation.Service` | `http://localhost:8082/swagger` | `http://localhost:8082/openapi/v1.json` |
 
-- **Ligada por configuração:** `OpenApi:Enabled` é `true` no compose e em Development. Sem ela, as duas rotas respondem `404`.
+- **Com login:** a página abre sem token. O botão *Authorize* leva ao Keycloak, e as chamadas feitas dali em diante usam o token de quem entrou. O realm só conhece os endereços do compose (portas 8080 e 8082), então o login não funciona numa API iniciada por `dotnet run`.
+- **Ligada por configuração:** `OpenApi:Enabled` é `true` no compose e em Development. Sem ela, as duas rotas deixam de existir.
 - **Versionada:** cada build grava os documentos em [`openapi/`](openapi/). O CI compila e falha se o resultado for diferente do que está no Git. Quem muda uma rota ou um tipo de resposta commita o documento novo no mesmo PR.
-- **O que o gerador não vê é declarado no código:** o tipo de resposta das escritas, o header `Idempotency-Key`, o `code` do ProblemDetails e os valores com 2 casas decimais. Testes conferem cada um no documento.
+- **O que o gerador não vê é declarado no código:** o tipo de resposta das escritas, o header `Idempotency-Key`, o login, o `code` do ProblemDetails e os valores com 2 casas decimais. Testes conferem cada um no documento.
 
 ## Conciliação
 
@@ -289,9 +316,11 @@ Com o `docker compose up` rodando, abra o [`CoreBanking.Reconciliation.Service.h
 O extrato também pode vir do gerador, que lê da API os lançamentos da conta de liquidação numa data e escreve o CSV com as divergências pedidas: `--drop` tira lançamentos do extrato, `--mismatch` soma 1,00 ao valor e `--extra` acrescenta linhas que não existem no ledger.
 
 ```bash
-dotnet run --project tools/CoreBanking.StatementGenerator -- --date 2026-11-20 --drop 1 --mismatch 1 --extra 1 --output extrato.csv
-curl -F date=2026-11-20 -F file=@extrato.csv http://localhost:8082/statements
+dotnet run --project tools/CoreBanking.StatementGenerator -- --date 2026-11-20 --drop 1 --mismatch 1 --extra 1 --output extrato.csv --client-secret operations-dev-secret-2026
+curl -H "Authorization: Bearer $TOKEN" -F date=2026-11-20 -F file=@extrato.csv http://localhost:8082/statements
 ```
+
+O `$TOKEN` vem do [Login local](#login-local). As duas ferramentas pedem o próprio token com o cliente `core-banking-operations`. Para não deixar o segredo no histórico do terminal, ponha-o na variável `COREBANKING_CLIENT_SECRET` e tire o `--client-secret`.
 
 No PowerShell do Windows 5.1, `curl` é um apelido de outro comando: use `curl.exe`.
 
@@ -308,7 +337,7 @@ Também vão para a DLQ, sem retry, os eventos recusados por regra de negócio: 
 
 > O arquivo é **inspirado** no Documento 3040 do SCR, de forma simplificada e **sem nenhuma pretensão de conformidade**. Ele não segue o leiaute, os códigos nem as regras de envio do Banco Central.
 
-O `RegulatoryReporting.Worker` é um processo separado, que não referencia nenhum módulo e só fala HTTP com a API. Para uma data-base, o último dia de um mês fechado, ele:
+O `RegulatoryReporting.Worker` é um processo separado, que não referencia nenhum módulo e só fala HTTP com a API. O token dele tem um papel só, `reporting`: lê tudo, inclusive o CPF completo no `GET /loans`, e não grava nada. Para uma data-base, o último dia de um mês fechado, ele:
 
 1. confere se o período está fechado (`GET /periods/{yyyy-MM}`);
 2. lê os contratos com saldo devedor na data (`GET /loans?asOf=`, todas as páginas) e o saldo da conta `1.6.1` (`GET /accounts/by-code/1.6.1/balance?asOf=`);
@@ -323,7 +352,7 @@ Qualquer erro de validação para o processo antes do envio, e nada chega ao buc
 - **Agendado:** o serviço `regulatory-worker` do compose roda sem argumento. Faz um ciclo na subida e depois um por dia (`Reporting:Interval`). Cada ciclo gera o relatório de todo mês fechado que ainda não tem arquivo no bucket, do mais antigo para o mais novo. Um mês que falha não impede os outros e é tentado de novo no ciclo seguinte.
 - **Nunca sobrescreve:** gerar de novo a mesma data-base cria outro objeto, com outro horário na chave, e o anterior fica. A gravação é condicional (`If-None-Match: *`), então nem duas execuções no mesmo segundo substituem um arquivo. Com o período fechado, os números saem iguais.
 - **Só o que o ledger confirmou:** um contrato pendente, recusado, concedido depois da data-base ou quitado até ela não entra. Uma parcela que vence na própria data-base ainda conta como a vencer.
-- **Resiliência e logs:** o cliente HTTP repete com espera crescente as falhas temporárias da API. Os logs saem em JSON, como os da API (`docker compose logs regulatory-worker`), com uma linha `Error` por erro de validação.
+- **Resiliência e logs:** o cliente HTTP repete com espera crescente as falhas temporárias da API e do Keycloak. Os logs saem em JSON, como os da API (`docker compose logs regulatory-worker`), com uma linha `Error` por erro de validação.
 
 | Código | Quando |
 |---|---|
@@ -400,7 +429,7 @@ Os comandos abaixo usam datas de dezembro de 2026: `2026-10` é o penúltimo mê
 
    ```bash
    docker compose up -d --wait
-   dotnet run --project tools/CoreBanking.PortfolioSeeder -- --base-url http://localhost:8080 --seed 2026
+   dotnet run --project tools/CoreBanking.PortfolioSeeder -- --base-url http://localhost:8080 --seed 2026 --client-secret operations-dev-secret-2026
    ```
 
 2. Gere o relatório do mês fechado. O processo sai com `0`, e o log mostra `Report for 2026-10-31 uploaded as credit-position/2026-10/….xml`:
@@ -444,6 +473,8 @@ No PowerShell, o código de saída do último comando fica em `$LASTEXITCODE`; n
 | 400 | `idempotency.key_required` | Escrita sem o header `Idempotency-Key` |
 | 400 | `idempotency.invalid_key` | Header com mais de um valor, com mais de 100 caracteres ou começando com `module:` (reservado) |
 | 400 | `request.invalid` | JSON malformado, data inválida, número fora do intervalo do tipo ou campo obrigatório ausente no envio do extrato |
+| 401 | `auth.unauthenticated` | Sem token, ou token vencido, de outro emissor ou para outra API. Sem token, também numa rota inexistente |
+| 403 | `auth.forbidden` | Token válido, mas o papel não permite a operação |
 | 404 | `request.route_not_found` | Rota inexistente |
 | 404 | `account.not_found`, `journal_entry.not_found` | Conta ou lançamento inexistente. Nas rotas por código, também uma conta de cliente |
 | 404 | `customer.not_found`, `loan.not_found` | Concessão para um cliente inexistente, ou pagamento de um contrato inexistente |
@@ -489,7 +520,7 @@ Os códigos `entry.unbalanced`, `entry.too_few_postings`, `posting.invalid_side`
 
 ### Limitações conhecidas
 
-- **Sem autenticação:** as APIs ainda não pedem login nem conferem permissões. O Keycloak já sobe no compose, mas nenhuma rota exige o token. Quem alcança a porta fecha períodos (sem volta), estorna lançamentos e lista o CPF e o nome de todos os clientes no `GET /loans`. Por isso as portas do compose ficam só no `127.0.0.1`.
+- **Login sem quatro olhos e sem MFA:** o supervisor fecha um período sozinho, embora o fechamento não tenha volta, e o realm de demonstração pede só a senha. Tirar o papel de um usuário só tem efeito quando o token dele vence. Os limites estão no [ADR 0013](docs/adr/0013-login-com-keycloak-e-oidc.md).
 - **Saldo histórico com lançamento retroativo:** a regra "a conta de cliente não fica negativa" é conferida contra o saldo atual, não em cada data desde a data contábil. Exemplo: um depósito de 100,00 hoje seguido de um saque de 100,00 com data de dez dias atrás é aceito. O saldo atual fica zero, mas o saldo consultado com `asOf` entre as duas datas aparece negativo. Conferir cada data exigiria recalcular o histórico com bloqueio a cada lançamento retroativo.
 - **Um relay por instância da API:** duas instâncias publicariam as mesmas mensagens. O inbox da conciliação absorve as cópias, mas o tráfego dobra ([ADR 0010](docs/adr/0010-mensageria-com-rabbitmq-client.md)).
 - **RabbitMQ de um nó só, com filas `classic` e um usuário para os dois serviços.** O que mudaria em produção está no ADR 0010.
@@ -516,6 +547,9 @@ src/
 │     ├─ CoreBanking.Reconciliation.Application
 │     ├─ CoreBanking.Reconciliation.Infrastructure  consumidor, retry e DLQ
 │     └─ CoreBanking.Reconciliation.Contracts
+├─ Shared/
+│  ├─ CoreBanking.Hosting       login, políticas e OpenAPI das duas APIs
+│  └─ CoreBanking.Auth.Client   token de máquina do worker e das ferramentas
 └─ Hosts/                      processos executáveis
    ├─ CoreBanking.Api          monolito modular (ledger e crédito)
    ├─ CoreBanking.Reconciliation.Service   serviço de conciliação (ADR 0011)
@@ -537,7 +571,8 @@ tests/
 ├─ CoreBanking.RegulatoryReporting.Tests     inclui o ponta a ponta com a API, o SQL Server e o Floci
 ├─ CoreBanking.PortfolioSeeder.Tests
 ├─ CoreBanking.StatementGenerator.Tests
-└─ CoreBanking.Testing                       o init.sql do banco e os logins, para as fixtures
+├─ CoreBanking.Auth.Client.Tests
+└─ CoreBanking.Testing                       o init.sql do banco, os logins e os tokens de teste, para as fixtures
 db/                            imagem do db-init e o script que cria databases e logins
 keycloak/                      imagem do Keycloak e o realm de demonstração
 scripts/                       verificação do CI: imagens e Actions fixadas
@@ -567,6 +602,7 @@ Arquivos de raiz que valem para toda a solution:
 - [0010 — Mensageria com RabbitMQ.Client e entrega pelo menos uma vez](docs/adr/0010-mensageria-com-rabbitmq-client.md)
 - [0011 — Extração da conciliação para um serviço próprio](docs/adr/0011-extracao-da-conciliacao-para-servico-proprio.md)
 - [0012 — Integração do Credit com o Ledger por chave de idempotência, sem transação compartilhada](docs/adr/0012-integracao-credit-ledger-por-idempotencia.md)
+- [0013 — Login com Keycloak e OIDC, papéis nas duas APIs e token só em memória no navegador](docs/adr/0013-login-com-keycloak-e-oidc.md)
 
 ## Auditoria técnica
 
@@ -579,5 +615,5 @@ Arquivos de raiz que valem para toda a solution:
 - Uma branch por tarefa e pull request com checklist de autorrevisão. A `main` é protegida e exige CI verde.
 - Commits no padrão Conventional Commits, em português.
 - TDD com xUnit v3.
-- O CI confere que imagens e Actions estão fixadas (`scripts/check-pinned.sh`) e roda `dotnet format --verify-no-changes`, build, testes, `docker compose build` e um teste de fumaça que sobe o compose e chama o `/health/ready` da API e do serviço de conciliação.
+- O CI confere que imagens e Actions estão fixadas (`scripts/check-pinned.sh`) e roda `dotnet format --verify-no-changes`, build, testes, `docker compose build` e um teste de fumaça que sobe o compose, chama o `/health/ready` da API e do serviço de conciliação e confere que as duas recusam uma chamada sem token e aceitam um token real do Keycloak.
 - Código e identificadores em inglês; documentação em português.

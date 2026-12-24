@@ -45,7 +45,7 @@ Três situações precisam de resposta clara:
 - A transação agora cobre a busca da chave, a operação e a gravação do registro, então os bloqueios duram mais do que um único `SaveChanges`. Deadlocks (erro 1205) ainda não são repetidos automaticamente e viram `500`. Os testes de concorrência da Tarefa 13 vão mostrar se isso precisa ser tratado.
 - A trava depende do SQL Server (`sp_getapplock`). Trocar de banco exigiria outro mecanismo, por exemplo `pg_advisory_xact_lock` no PostgreSQL.
 - Um registro de chave HTTP só vale enquanto está dentro da retenção (seção abaixo). Depois disso, a mesma chave executa a operação de novo.
-- A chave é global, não por cliente. Quando a API tiver autenticação, a chave deve ser combinada com o cliente autenticado.
+- A chave é global, não por cliente. *Atualizado em 2026-12-24, na fase 4:* a API agora exige login ([ADR 0013](0013-login-com-keycloak-e-oidc.md)), e só um cliente de máquina grava lançamentos. Quando houver um segundo, a chave deve ser combinada com o cliente autenticado (`azp`).
 
 ## Retenção
 

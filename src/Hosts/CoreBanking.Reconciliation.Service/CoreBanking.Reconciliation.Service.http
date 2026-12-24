@@ -3,6 +3,9 @@
 # Feito para a extensão REST Client do VS Code. Suba o ambiente com `docker compose up`
 # e envie as requisições na ordem, de cima para baixo.
 #
+# As rotas pedem um token do Keycloak, que a requisição "Token" pega. Ele vale 5 minutos:
+# se uma requisição responder 401, reenvie a do token.
+#
 # Os depósitos vão para a API do ledger (porta 8080). O ledger publica cada um no
 # RabbitMQ, e o serviço de conciliação (porta 8082) o consome em cerca de 1 segundo.
 # O extrato enviado depois traz um item de cada status:
@@ -17,14 +20,23 @@
 
 @ledgerUrl = http://localhost:8080
 @baseUrl = http://localhost:8082
+@tokenUrl = http://localhost:8180/realms/core-banking/protocol/openid-connect/token
 @date = 2026-11-20
 
 ### Prontidão: o serviço responde e alcança a database dele
 GET {{baseUrl}}/health/ready
 
+### Token do cliente de operações: vale nas duas APIs
+# @name opsToken
+POST {{tokenUrl}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&client_id=core-banking-operations&client_secret=operations-dev-secret-2026
+
 ### Cadastra a Carla, dona dos depósitos
 # @name carla
 POST {{ledgerUrl}}/customers
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 Idempotency-Key: conciliacao-cadastro-carla
 
@@ -35,6 +47,7 @@ Idempotency-Key: conciliacao-cadastro-carla
 
 ### Depósito CONC-0001: 100,00
 POST {{ledgerUrl}}/deposits
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 Idempotency-Key: conciliacao-deposito-1
 
@@ -48,6 +61,7 @@ Idempotency-Key: conciliacao-deposito-1
 
 ### Depósito CONC-0002: 200,00
 POST {{ledgerUrl}}/deposits
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 Idempotency-Key: conciliacao-deposito-2
 
@@ -61,6 +75,7 @@ Idempotency-Key: conciliacao-deposito-2
 
 ### Depósito CONC-0003: 300,00
 POST {{ledgerUrl}}/deposits
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 Idempotency-Key: conciliacao-deposito-3
 
@@ -74,12 +89,15 @@ Idempotency-Key: conciliacao-deposito-3
 
 ### Lançamentos do dia na conta de liquidação (1.1.2): a fonte do gerador de extrato
 GET {{ledgerUrl}}/accounts/by-code/1.1.2/entries?date={{date}}
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 
 ### Erro: conciliação de uma data sem extrato → 404 statement.not_found
 GET {{baseUrl}}/reconciliations?date=2026-11-21
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 
 ### Envia o extrato da data. A resposta já traz a conciliação, com os 4 status.
 POST {{baseUrl}}/statements
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: multipart/form-data; boundary=ExtratoBoundary
 
 --ExtratoBoundary
@@ -98,13 +116,16 @@ EXTRA-0001,2026-11-20,50.00
 
 ### Consulta a conciliação da data: summary e totalItems contam a data inteira, items traz a página
 GET {{baseUrl}}/reconciliations?date={{date}}&page=1&pageSize=2
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 
 ### Segunda página: os 2 pares restantes, com o mesmo summary
 GET {{baseUrl}}/reconciliations?date={{date}}&page=2&pageSize=2
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 
 ### Erro: linhas inválidas → 422 statement.invalid_lines, com errors e invalidLineCount
 # O extrato da data continua o anterior: um arquivo recusado não substitui nada.
 POST {{baseUrl}}/statements
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: multipart/form-data; boundary=ExtratoBoundary
 
 --ExtratoBoundary
@@ -122,6 +143,7 @@ CONC-0002,2026-11-21,200.00
 
 ### Erro: arquivo sem cabeçalho → 422 statement.missing_header
 POST {{baseUrl}}/statements
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: multipart/form-data; boundary=ExtratoBoundary
 
 --ExtratoBoundary
@@ -137,6 +159,7 @@ CONC-0001,2026-11-20,100.00
 
 ### Erro: envio sem o campo date → 400 request.invalid
 POST {{baseUrl}}/statements
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: multipart/form-data; boundary=ExtratoBoundary
 
 --ExtratoBoundary
