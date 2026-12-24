@@ -57,12 +57,13 @@ flowchart LR
 
 ## Como rodar
 
-**Pré-requisitos:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) e, para desenvolver, o [SDK do .NET 10](https://dotnet.microsoft.com/download).
+**Pré-requisitos:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) e, para desenvolver, o [SDK do .NET 10](https://dotnet.microsoft.com/download) e o [Node.js 26](https://nodejs.org/) (só para o frontend).
 
 ```bash
 docker compose up
 ```
 
+- O frontend fica em `http://localhost:3000` e pede login. Ver [Frontend](#frontend).
 - A API sobe em `http://localhost:8080`. Health check em `http://localhost:8080/health`.
 - O serviço de conciliação sobe em `http://localhost:8082`, com database própria ([ADR 0011](docs/adr/0011-extracao-da-conciliacao-para-servico-proprio.md)). Health check em `http://localhost:8082/health`.
 - O SQL Server fica em `localhost:1433`. O `sa` fica com o serviço `db-init`, que roda a cada subida e cria as databases e os logins, e com o healthcheck do próprio SQL Server. Cada serviço conecta com o próprio login (ver [Logins do banco](#logins-do-banco)). As senhas padrão de desenvolvimento estão em [`.env.example`](.env.example). Para trocar, copie o arquivo para `.env`.
@@ -142,7 +143,7 @@ Para chamar como pessoa, use o botão *Authorize* do [Swagger UI](#documentaçã
 Uma tag de imagem (`2025-latest`, `10.0`) ou de Action (`@v4`) pode passar a apontar para outro conteúdo sem nenhuma mudança no repositório. Por isso toda imagem do compose e dos Dockerfiles leva o digest ao lado da tag (`tag@sha256:...`), e toda Action leva o SHA do commit, com a versão num comentário (`actions/checkout@<sha> # v4.4.0`).
 
 - O [`scripts/check-pinned.sh`](scripts/check-pinned.sh) roda no CI e falha se alguma referência não estiver fixada.
-- O [Dependabot](.github/dependabot.yml) abre toda semana PRs que atualizam a tag e o digest juntos, para os pacotes NuGet, as imagens dos Dockerfiles e do compose e as Actions.
+- O [Dependabot](.github/dependabot.yml) abre toda semana PRs que atualizam a tag e o digest juntos, para os pacotes NuGet e npm, as imagens dos Dockerfiles e do compose e as Actions.
 - A exceção é a CU do SQL Server. O Dependabot lê `-CU11-GDR1-ubuntu-24.04` como sufixo e não compara CUs, então só atualiza o digest se a Microsoft republicar a mesma tag. A troca de CU é manual, no `docker-compose.yml`, no `db/Dockerfile` e nas fixtures, no mesmo PR.
 - O projeto segue no .NET 10 LTS ([ADR 0004](docs/adr/0004-dotnet-10-lts-como-plataforma.md)): as imagens `dotnet/*` e os pacotes `Microsoft.AspNetCore.*`, `Microsoft.Bcl.*`, `Microsoft.EntityFrameworkCore*`, `Microsoft.Extensions.*` e o `dotnet-ef` recebem só versões de correção e menores, nunca um major novo. Cada um desses conjuntos chega num PR só, porque as versões saem juntas.
 - As fixtures de teste (Testcontainers) usam as mesmas imagens do compose. O Dependabot não lê C#, então quem aceita um PR que muda uma imagem do compose atualiza a fixture no mesmo PR. O script confere que cada imagem das fixtures, e a do `db/Dockerfile`, é igual à do compose.
@@ -249,6 +250,47 @@ As duas APIs publicam o próprio contrato em OpenAPI 3.1, gerado do código. Com
 - **Ligada por configuração:** `OpenApi:Enabled` é `true` no compose e em Development. Sem ela, as duas rotas deixam de existir.
 - **Versionada:** cada build grava os documentos em [`openapi/`](openapi/). O CI compila e falha se o resultado for diferente do que está no Git. Quem muda uma rota ou um tipo de resposta commita o documento novo no mesmo PR.
 - **O que o gerador não vê é declarado no código:** o tipo de resposta das escritas, o header `Idempotency-Key`, o login, o `code` do ProblemDetails e os valores com 2 casas decimais. Testes conferem cada um no documento.
+
+## Frontend
+
+Uma aplicação React + TypeScript em [`frontend/`](frontend/), para o analista e o supervisor de back office. Hoje ela tem o login e a casca (barra superior, navegação e estados de erro). As telas de conciliação, saldo e extrato, relatórios e períodos ainda não foram construídas.
+
+Com o `docker compose up` rodando, abra `http://localhost:3000` e entre com um dos usuários do [login local](#login-local).
+
+- **Login:** Authorization Code com PKCE, com o `oidc-client-ts`. O token fica só na memória da página: ao recarregar, o Keycloak devolve a sessão sem pedir senha. O token é renovado 1 minuto antes de vencer, então a sessão dura enquanto a aba estiver aberta, até o limite de 10 horas do Keycloak.
+- **Papel na tela é conveniência.** Quem decide é a API, que confere o papel no token a cada chamada.
+- **Tipos gerados do contrato:** `npm run generate:api` cria os tipos TypeScript a partir de [`openapi/`](openapi/). O CI gera de novo e falha se o resultado for diferente do que está no Git.
+- **Nenhum endereço no build:** a aplicação lê `/config.json` ao abrir. No container, o arquivo é escrito na subida a partir das variáveis `OIDC_AUTHORITY`, `OIDC_CLIENT_ID`, `LEDGER_API_URL` e `RECONCILIATION_API_URL`; se faltar uma, o container não sobe.
+- **Direção visual:** cores, fontes, espaços e regras estão no [`DESIGN.md`](DESIGN.md); para quem é e o que a aplicação faz, no [`PRODUCT.md`](PRODUCT.md).
+
+Para desenvolver, com o compose rodando e recarga a cada mudança em `http://localhost:5173`:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Lint, testes de unidade e de componente (Vitest) e build:
+
+```bash
+npm run lint
+npm test
+npm run build
+```
+
+Os testes de tela (Playwright, com o axe para acessibilidade) usam o sistema real, inclusive o formulário do Keycloak. Eles vão fechar períodos e trocar extratos, então só rodam numa cópia isolada do compose, com outro nome, outros volumes e outras portas, e param se `E2E_ISOLATED` não for `1` ou se a porta não for a 23000. Na raiz do repositório:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build --wait
+cd frontend
+npx playwright install chromium
+E2E_ISOLATED=1 npm run e2e
+cd ..
+docker compose -f docker-compose.yml -f docker-compose.e2e.yml down -v
+```
+
+No PowerShell, defina a variável antes: `$env:E2E_ISOLATED = "1"; npm run e2e`.
 
 ## Conciliação
 
@@ -573,6 +615,7 @@ tests/
 ├─ CoreBanking.StatementGenerator.Tests
 ├─ CoreBanking.Auth.Client.Tests
 └─ CoreBanking.Testing                       o init.sql do banco, os logins e os tokens de teste, para as fixtures
+frontend/                      aplicação React: login, casca e testes de tela
 db/                            imagem do db-init e o script que cria databases e logins
 keycloak/                      imagem do Keycloak e o realm de demonstração
 scripts/                       verificação do CI: imagens e Actions fixadas
@@ -587,6 +630,8 @@ Arquivos de raiz que valem para toda a solution:
 - `Directory.Build.props`: `net10.0`, nullable e warnings como erro.
 - `Directory.Packages.props`: versões de pacotes centralizadas.
 - `.editorconfig`: estilo verificado pelo `dotnet format`.
+- `docker-compose.e2e.yml`: a cópia isolada do compose para os testes de tela.
+- `DESIGN.md` e `PRODUCT.md`: direção visual e produto, para o frontend.
 
 ## Decisões de arquitetura
 
@@ -614,6 +659,6 @@ Arquivos de raiz que valem para toda a solution:
 
 - Uma branch por tarefa e pull request com checklist de autorrevisão. A `main` é protegida e exige CI verde.
 - Commits no padrão Conventional Commits, em português.
-- TDD com xUnit v3.
-- O CI confere que imagens e Actions estão fixadas (`scripts/check-pinned.sh`) e roda `dotnet format --verify-no-changes`, build, testes, `docker compose build` e um teste de fumaça que sobe o compose, chama o `/health/ready` da API e do serviço de conciliação e confere que as duas recusam uma chamada sem token e aceitam um token real do Keycloak.
+- TDD com xUnit v3 e, no frontend, Vitest.
+- O CI confere que imagens e Actions estão fixadas (`scripts/check-pinned.sh`) e roda `dotnet format --verify-no-changes`, build, testes, `docker compose build` e um teste de fumaça que sobe o compose, chama o `/health/ready` da API e do serviço de conciliação e confere que as duas recusam uma chamada sem token e aceitam um token real do Keycloak. Outros dois jobs cuidam do frontend: um roda lint, testes, conferência dos tipos gerados e build; o outro sobe o compose isolado e roda os testes de tela.
 - Código e identificadores em inglês; documentação em português.

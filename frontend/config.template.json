@@ -1,0 +1,6 @@
+{
+  "authority": "${OIDC_AUTHORITY}",
+  "clientId": "${OIDC_CLIENT_ID}",
+  "ledgerApiUrl": "${LEDGER_API_URL}",
+  "reconciliationApiUrl": "${RECONCILIATION_API_URL}"
+}

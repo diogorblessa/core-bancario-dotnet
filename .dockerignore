@@ -5,6 +5,7 @@
 .github/
 .remember/
 docs/
+frontend/
 tests/
 *.md
 .env

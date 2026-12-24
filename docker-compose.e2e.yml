@@ -1,0 +1,45 @@
+# The browser tests' own copy of the system. They will close periods and replace statements, so they never run on the
+# everyday compose: another project name (also when -p is forgotten), other volumes and other ports.
+# docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build --wait
+name: core-bancario-e2e
+
+x-auth: &auth
+  Auth__Authority: http://localhost:28180/realms/core-banking
+
+services:
+  # The tests reach the system only through the four services below.
+  sqlserver:
+    ports: !reset []
+  rabbitmq:
+    ports: !reset []
+  floci:
+    ports: !reset []
+
+  api:
+    environment:
+      <<: *auth
+      Cors__AllowedOrigins__0: http://localhost:23000
+    ports: !override
+      - "127.0.0.1:28080:8080"
+
+  reconciliation:
+    environment:
+      <<: *auth
+      Cors__AllowedOrigins__0: http://localhost:23000
+    ports: !override
+      - "127.0.0.1:28082:8080"
+
+  keycloak:
+    environment:
+      KC_HOSTNAME: http://localhost:28180
+      PUBLIC_WEB_ORIGIN: http://localhost:23000
+    ports: !override
+      - "127.0.0.1:28180:8080"
+
+  frontend:
+    environment:
+      OIDC_AUTHORITY: http://localhost:28180/realms/core-banking
+      LEDGER_API_URL: http://localhost:28080
+      RECONCILIATION_API_URL: http://localhost:28082
+    ports: !override
+      - "127.0.0.1:23000:8080"

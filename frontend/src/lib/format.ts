@@ -1,0 +1,44 @@
+const timeZone = "America/Sao_Paulo"
+
+const brl = { style: "currency", currency: "BRL" } as const
+
+// "negative" and "exceptZero" also drop the sign of a zero.
+const unsignedBRL = new Intl.NumberFormat("pt-BR", {
+  ...brl,
+  signDisplay: "negative",
+})
+const signedBRL = new Intl.NumberFormat("pt-BR", {
+  ...brl,
+  signDisplay: "exceptZero",
+})
+
+const dateInSaoPaulo = new Intl.DateTimeFormat("pt-BR", {
+  timeZone,
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+})
+const timeInSaoPaulo = new Intl.DateTimeFormat("pt-BR", {
+  timeZone,
+  hour: "2-digit",
+  minute: "2-digit",
+})
+
+/** Formats an amount the API has already computed. The minus is U+2212, as wide as the plus in tabular figures. */
+export function formatBRL(
+  value: number,
+  { signed = false }: { signed?: boolean } = {}
+): string {
+  return (signed ? signedBRL : unsignedBRL).format(value).replace("-", "\u2212")
+}
+
+/** A date without a time ("2026-11-20") has no time zone, so it never goes through Date. */
+export function formatDate(isoDate: string): string {
+  const [year, month, day] = isoDate.split("-")
+  return `${day}/${month}/${year}`
+}
+
+export function formatDateTime(iso: string): string {
+  const date = new Date(iso)
+  return `${dateInSaoPaulo.format(date)} às ${timeInSaoPaulo.format(date)}`
+}
