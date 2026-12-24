@@ -39,6 +39,10 @@ updates:
     commit-message:
       prefix: build
       include: scope
+    ignore:
+      # typescript-eslint only accepts TypeScript below 6.1: with a newer one, npm ci fails. Change it by hand once it does.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     groups:
       frontend:
         update-types:
@@ -61,6 +65,10 @@ updates:
     ignore:
       - dependency-name: "dotnet/*"
         update-types: ["version-update:semver-major"]
+      # The stable line of nginx has an even minor (1.30) and mainline an odd one (1.31). Dependabot only sees a higher
+      # number, so the move to the next stable line is made by hand.
+      - dependency-name: "nginxinc/nginx-unprivileged"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       dotnet-images:
         patterns:
