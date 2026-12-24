@@ -27,7 +27,7 @@ public sealed class ReconciliationFixture : IAsyncLifetime
         new MsSqlBuilder("mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901").Build();
 
     private readonly RabbitMqContainer _rabbitMq =
-        new RabbitMqBuilder("rabbitmq:4.4.1-management@sha256:73dca939cbad888a3111f3db20800f1d30d6c66cae55339423bbfa4e7a425fb7").Build();
+        new RabbitMqBuilder("rabbitmq:4.4.2-management@sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5").Build();
 
     private ServiceProvider? _services;
 
