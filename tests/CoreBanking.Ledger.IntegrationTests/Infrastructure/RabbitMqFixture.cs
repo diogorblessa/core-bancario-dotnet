@@ -8,7 +8,7 @@ namespace CoreBanking.Ledger.IntegrationTests.Infrastructure;
 public sealed class RabbitMqFixture : IAsyncLifetime
 {
     private readonly RabbitMqContainer _container =
-        new RabbitMqBuilder("rabbitmq:4.4.1-management@sha256:73dca939cbad888a3111f3db20800f1d30d6c66cae55339423bbfa4e7a425fb7").Build();
+        new RabbitMqBuilder("rabbitmq:4.4.2-management@sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5").Build();
 
     // AMQP URI (amqp://user:password@host:port/), the format of ConnectionStrings:RabbitMq.
     public string ConnectionString => _container.GetConnectionString();
