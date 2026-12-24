@@ -12,7 +12,7 @@ COPY src/Hosts/CoreBanking.RegulatoryReporting.Worker/ src/Hosts/CoreBanking.Reg
 RUN dotnet publish src/Hosts/CoreBanking.RegulatoryReporting.Worker/CoreBanking.RegulatoryReporting.Worker.csproj -c Release -o /app --no-restore
 
 # Sem ASP.NET: a imagem runtime basta para um Generic Host.
-FROM mcr.microsoft.com/dotnet/runtime:10.0.15@sha256:116e9caba2b281671b9157a5ca8d1171ec0868b5cd00272500ab13a6dc384a48 AS runtime
+FROM mcr.microsoft.com/dotnet/runtime:11.0.1@sha256:1799541dc189be2b0f17890bfa9900572769342657518de4d0fc2ceba36e76c1 AS runtime
 WORKDIR /app
 COPY --from=build /app .
 USER $APP_UID
