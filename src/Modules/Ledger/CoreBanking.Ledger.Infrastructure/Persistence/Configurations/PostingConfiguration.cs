@@ -10,7 +10,16 @@ internal sealed class PostingConfiguration : IEntityTypeConfiguration<Posting>
 {
     public void Configure(EntityTypeBuilder<Posting> builder)
     {
-        builder.ToTable("Postings");
+        // The domain already refuses these values. The database refuses them too, for whatever writes without going
+        // through the domain (DEBT-005). Side is compared byte for byte: the database's collation ignores case, and
+        // comparing strings ignores trailing spaces, which DATALENGTH counts and LEN does not.
+        builder.ToTable("Postings", table =>
+        {
+            table.HasCheckConstraint("CK_Postings_Amount_Positive", "[Amount] > 0");
+            table.HasCheckConstraint(
+                "CK_Postings_Side",
+                "[Side] COLLATE Latin1_General_100_BIN2 IN ('Debit', 'Credit') AND DATALENGTH([Side]) = LEN([Side])");
+        });
 
         builder.HasKey(p => p.Id).IsClustered(false);
         builder.Property(p => p.Id).ValueGeneratedNever();
