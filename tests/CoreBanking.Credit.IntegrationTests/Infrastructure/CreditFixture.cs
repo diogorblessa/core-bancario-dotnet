@@ -1,16 +1,19 @@
+using CoreBanking.Credit.Infrastructure;
 using CoreBanking.Credit.Infrastructure.Persistence;
 using CoreBanking.Ledger.Application.Customers;
 using CoreBanking.Ledger.Contracts.Postings;
+using CoreBanking.Ledger.Infrastructure;
 using CoreBanking.Ledger.Infrastructure.Persistence;
 using CoreBanking.Ledger.IntegrationTests.Api;
 using CoreBanking.Ledger.IntegrationTests.Infrastructure;
+using CoreBanking.Testing.Database;
 
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 using Testcontainers.MsSql;
@@ -18,9 +21,13 @@ using Testcontainers.MsSql;
 namespace CoreBanking.Credit.IntegrationTests.Infrastructure;
 
 // One SQL Server container for every test in the collection, with the ledger's and the credit's migrations applied to
-// the same database.
+// the same database. As in the compose: the init script creates the database and the logins, the migrations run as the
+// migrator, and the API connects with its own login, its scopes included.
 public sealed class CreditFixture : IAsyncLifetime
 {
+    // The credit module lives in the ledger's database, in its own schema.
+    public const string LedgerDatabase = "CoreBankingTests";
+
     private readonly MsSqlContainer _container =
         new MsSqlBuilder("mcr.microsoft.com/mssql/server:2025-latest").Build();
 
@@ -32,21 +39,41 @@ public sealed class CreditFixture : IAsyncLifetime
 
     private CreditApiFactory Api => _api ?? throw new InvalidOperationException("Fixture not initialized.");
 
+    // sa, on master: for the probes that look at other sessions, which no application login may see.
+    public string AdminConnectionString => _container.GetConnectionString();
+
     public async ValueTask InitializeAsync()
     {
         await _container.StartAsync();
+        await DatabaseInitScript.RunAsync(
+            AdminConnectionString,
+            TestLogins.ScriptVariables(LedgerDatabase, "CoreBankingReconciliationTests"),
+            CancellationToken.None);
+        await MigrateAsync(TestLogins.ConnectionString(AdminConnectionString, LedgerDatabase, TestLogins.CoreBankingMigrator));
 
-        _api = new CreditApiFactory(new SqlConnectionStringBuilder(_container.GetConnectionString())
-        {
-            InitialCatalog = "CoreBankingTests",
-        }.ConnectionString);
+        _api = new CreditApiFactory(
+            TestLogins.ConnectionString(AdminConnectionString, LedgerDatabase, TestLogins.CoreBankingApi));
 
         await using var scope = CreateScope();
-        await scope.ServiceProvider.GetRequiredService<LedgerDbContext>().Database.MigrateAsync();
-        await scope.ServiceProvider.GetRequiredService<CreditDbContext>().Database.MigrateAsync();
-
         _customer = await scope.ServiceProvider.GetRequiredService<CreateCustomerHandler>()
             .HandleAsync(new CreateCustomerCommand("Cliente Fixture", TestCpf.Next()), CancellationToken.None);
+    }
+
+    private static async Task MigrateAsync(string connectionString)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Ledger"] = connectionString,
+                ["ConnectionStrings:Credit"] = connectionString,
+            })
+            .Build();
+        await using var services = new ServiceCollection().AddLedgerModule(configuration).AddCreditModule(configuration)
+            .BuildServiceProvider();
+        await using var scope = services.CreateAsyncScope();
+
+        await scope.ServiceProvider.GetRequiredService<LedgerDbContext>().Database.MigrateAsync();
+        await scope.ServiceProvider.GetRequiredService<CreditDbContext>().Database.MigrateAsync();
     }
 
     // A ledger customer for tests that save contracts directly. Every contract must have one, as in production.

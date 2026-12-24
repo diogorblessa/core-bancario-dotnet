@@ -78,7 +78,7 @@ public sealed class SqlLoanLockTests(CreditFixture fixture)
         // Same pool as the lock's connection, in use by another request while the wait is cancelled.
         await using var other = new SqlConnection(connectionString);
         await other.OpenAsync(Ct);
-        var session = await SessionAsync(other);
+        var session = await SessionAsync(holder, other);
 
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(1));
         await Assert.ThrowsAnyAsync<Exception>(
@@ -92,14 +92,18 @@ public sealed class SqlLoanLockTests(CreditFixture fixture)
 
     private static string NewName() => $"loan-lock-test:{Guid.NewGuid()}";
 
-    private static async Task<(int Id, DateTime ConnectTime)> SessionAsync(SqlConnection connection)
+    // The connection's own session id needs no permission; its connect time comes from the probe.
+    private static async Task<(int Id, DateTime ConnectTime)> SessionAsync(SqlConnection probe, SqlConnection connection)
     {
-        await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT session_id, connect_time FROM sys.dm_exec_connections WHERE session_id = @@SPID";
-        await using var reader = await command.ExecuteReaderAsync(Ct);
-        await reader.ReadAsync(Ct);
+        await using var spid = connection.CreateCommand();
+        spid.CommandText = "SELECT CAST(@@SPID AS int)";
+        var id = (int)(await spid.ExecuteScalarAsync(Ct))!;
 
-        return (reader.GetInt32(0), reader.GetDateTime(1));
+        await using var command = probe.CreateCommand();
+        command.CommandText = "SELECT connect_time FROM sys.dm_exec_connections WHERE session_id = @id";
+        command.Parameters.AddWithValue("@id", id);
+
+        return (id, (DateTime)(await command.ExecuteScalarAsync(Ct))!);
     }
 
     private static async Task<bool> SessionExistsAsync(SqlConnection connection, (int Id, DateTime ConnectTime) session)
@@ -122,11 +126,15 @@ public sealed class SqlLoanLockTests(CreditFixture fixture)
     }
 
     // Without pooling, so closing it ends the session and releases its locks. It never shares a connection with the API.
+    // As admin, in the API's database: application locks belong to a database, and only the admin sees the other
+    // sessions in sys.dm_exec_connections.
     private async Task<SqlConnection> OpenProbeAsync()
     {
-        await using var scope = fixture.CreateScope();
-        var connectionString = scope.ServiceProvider.GetRequiredService<CreditDbContext>().Database.GetConnectionString();
-        var connection = new SqlConnection(new SqlConnectionStringBuilder(connectionString) { Pooling = false }.ConnectionString);
+        var connection = new SqlConnection(new SqlConnectionStringBuilder(fixture.AdminConnectionString)
+        {
+            InitialCatalog = CreditFixture.LedgerDatabase,
+            Pooling = false,
+        }.ConnectionString);
         await connection.OpenAsync(Ct);
 
         return connection;

@@ -16,7 +16,9 @@ internal sealed class AccountConfiguration : IEntityTypeConfiguration<Account>
 
     public void Configure(EntityTypeBuilder<Account> builder)
     {
-        builder.ToTable("Accounts");
+        // Only a customer account keeps a stored balance (ADR 0006), and it never goes below zero (DEBT-005).
+        builder.ToTable("Accounts", table => table.HasCheckConstraint(
+            "CK_Accounts_CustomerBalance_NonNegative", "[CustomerId] IS NULL OR [CurrentBalance] >= 0"));
 
         // Random Guids would fragment a clustered index, so the primary key is nonclustered.
         builder.HasKey(a => a.Id).IsClustered(false);

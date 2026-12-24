@@ -114,7 +114,10 @@ namespace CoreBanking.Ledger.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CustomerId");
 
-                    b.ToTable("Accounts", "ledger");
+                    b.ToTable("Accounts", "ledger", t =>
+                        {
+                            t.HasCheckConstraint("CK_Accounts_CustomerBalance_NonNegative", "[CustomerId] IS NULL OR [CurrentBalance] >= 0");
+                        });
 
                     b.HasData(
                         new
@@ -237,7 +240,12 @@ namespace CoreBanking.Ledger.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("JournalEntryId");
 
-                    b.ToTable("Postings", "ledger");
+                    b.ToTable("Postings", "ledger", t =>
+                        {
+                            t.HasCheckConstraint("CK_Postings_Amount_Positive", "[Amount] > 0");
+
+                            t.HasCheckConstraint("CK_Postings_Side", "[Side] COLLATE Latin1_General_100_BIN2 IN ('Debit', 'Credit') AND DATALENGTH([Side]) = LEN([Side])");
+                        });
                 });
 
             modelBuilder.Entity("CoreBanking.Ledger.Domain.Periods.AccountingCalendar", b =>

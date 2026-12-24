@@ -2,8 +2,8 @@ using CoreBanking.Ledger.Infrastructure;
 using CoreBanking.Ledger.Infrastructure.Persistence;
 using CoreBanking.Reconciliation.Infrastructure;
 using CoreBanking.Reconciliation.Infrastructure.Persistence;
+using CoreBanking.Testing.Database;
 
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,6 +19,10 @@ namespace CoreBanking.Reconciliation.IntegrationTests.Infrastructure;
 // The services are built but never started: tests call the processor, the consumer and the cleanup directly.
 public sealed class ReconciliationFixture : IAsyncLifetime
 {
+    public const string LedgerDatabase = "CoreBankingTests";
+
+    public const string ReconciliationDatabase = "CoreBankingReconciliationTests";
+
     private readonly MsSqlContainer _sqlServer =
         new MsSqlBuilder("mcr.microsoft.com/mssql/server:2025-latest").Build();
 
@@ -33,16 +37,25 @@ public sealed class ReconciliationFixture : IAsyncLifetime
 
     public IServiceScopeFactory Scopes => Services.GetRequiredService<IServiceScopeFactory>();
 
+    // sa, on master: for the init script and for the tests that create their own database.
+    public string AdminConnectionString => _sqlServer.GetConnectionString();
+
     public async ValueTask InitializeAsync()
     {
         await Task.WhenAll(_sqlServer.StartAsync(), _rabbitMq.StartAsync());
+        await DatabaseInitScript.RunAsync(
+            AdminConnectionString, TestLogins.ScriptVariables(LedgerDatabase, ReconciliationDatabase), CancellationToken.None);
+        await MigrateAsync(
+            Login(LedgerDatabase, TestLogins.CoreBankingMigrator),
+            Login(ReconciliationDatabase, TestLogins.ReconciliationMigrator));
 
-        // One database per service in the same container, as in the compose.
+        // One database per service in the same container, as in the compose. The hosts and the services the tests call
+        // connect with the applications' logins, so a missing permission fails the tests.
         Configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Ledger"] = Database("CoreBankingTests"),
-                ["ConnectionStrings:Reconciliation"] = Database("CoreBankingReconciliationTests"),
+                ["ConnectionStrings:Ledger"] = Login(LedgerDatabase, TestLogins.CoreBankingApi),
+                ["ConnectionStrings:Reconciliation"] = Login(ReconciliationDatabase, TestLogins.ReconciliationService),
                 ["ConnectionStrings:RabbitMq"] = _rabbitMq.GetConnectionString(),
             })
             .Build();
@@ -53,18 +66,30 @@ public sealed class ReconciliationFixture : IAsyncLifetime
             .AddSingleton(Configuration)
             .AddReconciliationModule(Configuration)
             .BuildServiceProvider(validateScopes: true);
-
-        await using var scope = _services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<ReconciliationDbContext>().Database.MigrateAsync();
-
-        // The end-to-end test also runs the ledger's API, which needs its own database.
-        await using var ledger = new ServiceCollection().AddLedgerModule(Configuration).BuildServiceProvider();
-        await using var ledgerScope = ledger.CreateAsyncScope();
-        await ledgerScope.ServiceProvider.GetRequiredService<LedgerDbContext>().Database.MigrateAsync();
     }
 
-    private string Database(string name) =>
-        new SqlConnectionStringBuilder(_sqlServer.GetConnectionString()) { InitialCatalog = name }.ConnectionString;
+    // As the migrators. The end-to-end test also runs the ledger's API, which needs its own database.
+    private static async Task MigrateAsync(string ledgerConnectionString, string reconciliationConnectionString)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Ledger"] = ledgerConnectionString,
+                ["ConnectionStrings:Reconciliation"] = reconciliationConnectionString,
+            })
+            .Build();
+        await using var services = new ServiceCollection()
+            .AddLedgerModule(configuration)
+            .AddReconciliationModule(configuration)
+            .BuildServiceProvider();
+        await using var scope = services.CreateAsyncScope();
+
+        await scope.ServiceProvider.GetRequiredService<ReconciliationDbContext>().Database.MigrateAsync();
+        await scope.ServiceProvider.GetRequiredService<LedgerDbContext>().Database.MigrateAsync();
+    }
+
+    private string Login(string database, string login) =>
+        TestLogins.ConnectionString(AdminConnectionString, database, login);
 
     public Task<IConnection> ConnectToRabbitMqAsync(CancellationToken ct) =>
         new ConnectionFactory { Uri = new Uri(_rabbitMq.GetConnectionString()) }.CreateConnectionAsync(ct);

@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\src\Hosts\CoreBanking.Api\CoreBanking.Api.csproj" />
     <ProjectReference Include="..\..\src\Hosts\CoreBanking.Reconciliation.Service\CoreBanking.Reconciliation.Service.csproj" />
     <ProjectReference Include="..\..\src\Modules\Reconciliation\CoreBanking.Reconciliation.Infrastructure\CoreBanking.Reconciliation.Infrastructure.csproj" />
+    <ProjectReference Include="..\CoreBanking.Testing\CoreBanking.Testing.csproj" />
   </ItemGroup>
 
 </Project>

@@ -62,11 +62,26 @@ docker compose up
 
 - A API sobe em `http://localhost:8080`. Health check em `http://localhost:8080/health`.
 - O serviço de conciliação sobe em `http://localhost:8082`, com database própria ([ADR 0011](docs/adr/0011-extracao-da-conciliacao-para-servico-proprio.md)). Health check em `http://localhost:8082/health`.
-- O SQL Server fica em `localhost:1433` (usuário `sa`). A senha padrão de desenvolvimento está em [`.env.example`](.env.example). Para trocar, copie o arquivo para `.env`.
+- O SQL Server fica em `localhost:1433`. O `sa` fica com o serviço `db-init`, que roda a cada subida e cria as databases e os logins, e com o healthcheck do próprio SQL Server. Cada serviço conecta com o próprio login (ver [Logins do banco](#logins-do-banco)). As senhas padrão de desenvolvimento estão em [`.env.example`](.env.example). Para trocar, copie o arquivo para `.env`.
 - O RabbitMQ fica em `localhost:5672`, e o painel de gestão em `http://localhost:15672`. Usuário e senha padrão também estão no [`.env.example`](.env.example).
 - O Floci, emulador do S3, fica em `http://localhost:4566`, com o bucket `regulatory-reports` já criado. Ele aceita qualquer credencial não vazia, por exemplo `test`/`test`.
 - O worker do relatório regulatório roda agendado, sem porta. Ver [Relatório regulatório](#relatório-regulatório).
 - Todas as portas ficam só no `127.0.0.1`, porque as senhas padrão são públicas: outra máquina da rede não alcança o banco nem o broker.
+
+### Logins do banco
+
+Cada database tem dois logins: o do migrator, que altera o schema, e o da aplicação, que só lê e grava dados.
+
+| Login | Database | Permissão |
+|---|---|---|
+| `core_banking_migrator` | `CoreBanking` | `db_owner` da database, para as migrations do ledger e do crédito |
+| `core_banking_api` | `CoreBanking` | Lê e grava nos schemas `ledger` e `credit`. Não altera nem apaga lançamentos e partidas |
+| `reconciliation_migrator` | `CoreBankingReconciliation` | `db_owner` da database, para as migrations da conciliação |
+| `reconciliation_service` | `CoreBankingReconciliation` | Lê e grava no schema `reconciliation` |
+
+- As permissões ficam em papéis de banco (`ledger_writer`, `credit_writer` e `reconciliation_writer`), e o `GRANT` e o `DENY` de cada papel vêm das migrations. O `db-init` ([`db/init/init.sql`](db/init/init.sql)) cria as databases, os logins, os usuários e os papéis que faltarem, e coloca cada usuário no seu papel. Assim as mesmas migrations valem em outro ambiente, com outros logins e senhas.
+- No ledger, o `DENY UPDATE, DELETE` em `JournalEntries` e `Postings` vence a permissão do schema. Um lançamento gravado não muda: uma correção é um estorno. Fora dessas duas tabelas, a API só apaga as chaves de idempotência vencidas.
+- Nos três schemas, o login da aplicação também não grava no `__EFMigrationsHistory`, onde o migrator registra as migrations que já aplicou: apagar uma linha quebraria o próximo deploy, e inserir uma faria o migrator pular uma migration.
 
 Testes:
 
@@ -74,7 +89,7 @@ Testes:
 dotnet test
 ```
 
-Os testes de domínio e da Application rodam em memória, sem Docker (a Application usa fakes escritos à mão no lugar do banco). Os testes de integração sobem containers reais (SQL Server, RabbitMQ e Floci) com Testcontainers, então o Docker precisa estar rodando.
+Os testes de domínio e da Application rodam em memória, sem Docker (a Application usa fakes escritos à mão no lugar do banco). Os testes de integração sobem containers reais (SQL Server, RabbitMQ e Floci) com Testcontainers, então o Docker precisa estar rodando. Eles rodam o mesmo `init.sql` do compose, aplicam as migrations com o login do migrator e sobem a API com o login dela, então uma permissão faltando quebra a suíte.
 
 Cobertura de código:
 
@@ -370,6 +385,7 @@ No PowerShell, o código de saída do último comando fica em `$LASTEXITCODE`; n
 - **Saldo:** só as contas de cliente guardam saldo, e ele nunca fica negativo. O saldo numa data é sempre recalculado a partir das partidas ([ADR 0006](docs/adr/0006-saldo-armazenado-so-em-contas-de-cliente.md)).
 - **Estorno:** não apaga nada. Gera um lançamento novo, com os lados invertidos. Cada lançamento pode ser estornado uma vez, e um estorno não pode ser estornado. A data do estorno não pode ser anterior à do original.
 - **Períodos:** fecham em ordem, a partir de `2026-01`, e só depois de terminados. Nenhum lançamento entra num período fechado.
+- **No banco:** uma segunda barreira para o que grava sem passar pelo domínio, como um script manual ou uma migration errada. `CHECK` constraints recusam partida com valor zero ou negativo, partida com lado inválido e saldo negativo em conta de cliente, e o login da API não altera nem apaga lançamentos (ver [Logins do banco](#logins-do-banco)).
 
 | HTTP | Código | Quando |
 |---|---|---|
@@ -426,7 +442,7 @@ Os códigos `entry.unbalanced`, `entry.too_few_postings`, `posting.invalid_side`
 - **Um relay por instância da API:** duas instâncias publicariam as mesmas mensagens. O inbox da conciliação absorve as cópias, mas o tráfego dobra ([ADR 0010](docs/adr/0010-mensageria-com-rabbitmq-client.md)).
 - **RabbitMQ de um nó só, com filas `classic` e um usuário para os dois serviços.** O que mudaria em produção está no ADR 0010.
 - **Divergência depois de estornar uma concessão ou um pagamento:** o ledger aceita o estorno, mas o Credit não fica sabendo, e não há no Credit uma função de ajuste. Do mês do estorno em diante, a carteira não fecha com a conta `1.6.1`, e todo relatório é recusado com `position.ledger_mismatch`. O worker agendado tenta de novo a cada dia e registra o erro. Para recomeçar a demonstração, apague o volume (`docker compose down -v`). Em produção, o estorno de uma operação de crédito passaria pelo próprio Credit ([ADR 0012](docs/adr/0012-integracao-credit-ledger-por-idempotencia.md)).
-- As dívidas técnicas estão listadas nas auditorias da [fase 1](docs/auditoria/2026-12-07-auditoria-fase-1.md), da [fase 2](docs/auditoria/2026-12-19-auditoria-fase-2.md) e da [fase 3](docs/auditoria/2026-12-23-auditoria-fase-3.md). A fase 2 resolveu o DEBT-003 (outbox pronto para o relay), o DEBT-004 (índices de leitura) e o DEBT-006 (retenção da idempotência), e a correção da auditoria dela resolveu o DEBT-011 (custo da conciliação por volume) e o DEBT-012 (testes de arquitetura dos hosts). A fase 3 resolveu o DEBT-001 (idempotência fora do host HTTP), e a correção da auditoria dela resolveu do DEBT-013 ao DEBT-016 (espera da trava do contrato, conferências do relatório, meses sem arquivo no modo agendado e chave já lançada com outro pedido).
+- As dívidas técnicas estão listadas nas auditorias da [fase 1](docs/auditoria/2026-12-07-auditoria-fase-1.md), da [fase 2](docs/auditoria/2026-12-19-auditoria-fase-2.md) e da [fase 3](docs/auditoria/2026-12-23-auditoria-fase-3.md). A fase 2 resolveu o DEBT-003 (outbox pronto para o relay), o DEBT-004 (índices de leitura) e o DEBT-006 (retenção da idempotência), e a correção da auditoria dela resolveu o DEBT-011 (custo da conciliação por volume) e o DEBT-012 (testes de arquitetura dos hosts). A fase 3 resolveu o DEBT-001 (idempotência fora do host HTTP), e a correção da auditoria dela resolveu do DEBT-013 ao DEBT-016 (espera da trava do contrato, conferências do relatório, meses sem arquivo no modo agendado e chave já lançada com outro pedido). A fase 4 resolveu o DEBT-005 (`CHECK` constraints) e o DEBT-007 (logins separados no banco).
 
 ## Estrutura
 
@@ -468,7 +484,9 @@ tests/
 ├─ CoreBanking.Reconciliation.IntegrationTests  inclui o teste de ponta a ponta
 ├─ CoreBanking.RegulatoryReporting.Tests     inclui o ponta a ponta com a API, o SQL Server e o Floci
 ├─ CoreBanking.PortfolioSeeder.Tests
-└─ CoreBanking.StatementGenerator.Tests
+├─ CoreBanking.StatementGenerator.Tests
+└─ CoreBanking.Testing                       o init.sql do banco e os logins, para as fixtures
+db/                            imagem do db-init e o script que cria databases e logins
 docs/adr/                      decisões de arquitetura
 docs/auditoria/                auditorias técnicas
 ```
