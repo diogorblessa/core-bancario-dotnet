@@ -254,14 +254,16 @@ As duas APIs publicam o próprio contrato em OpenAPI 3.1, gerado do código. Com
 
 ## Frontend
 
-Uma aplicação React + TypeScript em [`frontend/`](frontend/), para o analista e o supervisor de back office. Hoje ela tem o login e a casca (barra superior, navegação e estados de erro). As telas de conciliação, saldo e extrato, relatórios e períodos ainda não foram construídas.
+Uma aplicação React + TypeScript em [`frontend/`](frontend/), para o analista e o supervisor de back office. Hoje ela tem o login e a tela de conciliação. As telas de saldo e extrato, relatórios e períodos ainda não foram construídas.
 
 Com o `docker compose up` rodando, abra `http://localhost:3000` e entre com um dos usuários do [login local](#login-local).
 
+- **Conciliação** (`/conciliacao`): as divergências de uma data, com uma frase que explica cada uma. Abre no dia anterior, porque o extrato de um dia chega na manhã seguinte. As setas ↑ e ↓ percorrem os itens, e o endereço guarda a data, a aba e o item, então um link reabre a mesma tela. Para ver dados, execute o [roteiro dos 4 status](#roteiro-os-4-status) e abra `http://localhost:3000/conciliacao?data=2026-11-20`.
 - **Login:** Authorization Code com PKCE, com o `oidc-client-ts`. O token fica só na memória da página: ao recarregar, o Keycloak devolve a sessão sem pedir senha. O token é renovado 1 minuto antes de vencer, então a sessão dura enquanto a aba estiver aberta, até o limite de 10 horas do Keycloak.
 - **Papel na tela é conveniência.** Quem decide é a API, que confere o papel no token a cada chamada.
 - **Tipos gerados do contrato:** `npm run generate:api` cria os tipos TypeScript a partir de [`openapi/`](openapi/). O CI gera de novo e falha se o resultado for diferente do que está no Git.
 - **Nenhum endereço no build:** a aplicação lê `/config.json` ao abrir. No container, o arquivo é escrito na subida a partir das variáveis `OIDC_AUTHORITY`, `OIDC_CLIENT_ID`, `LEDGER_API_URL` e `RECONCILIATION_API_URL`; se faltar uma, o container não sobe.
+- **CORS:** a página e as APIs têm origens diferentes, então cada API libera as origens da lista `Cors:AllowedOrigins`. No compose, são o frontend (`http://localhost:3000`) e o servidor de desenvolvimento (`http://localhost:5173`). Sem a lista, nenhuma outra origem lê a API pelo navegador. Isso protege quem usa o navegador, não a API: o que protege a API é o token.
 - **Direção visual:** cores, fontes, espaços e regras estão no [`DESIGN.md`](DESIGN.md); para quem é e o que a aplicação faz, no [`PRODUCT.md`](PRODUCT.md).
 
 Para desenvolver, com o compose rodando e recarga a cada mudança em `http://localhost:5173`:
@@ -343,9 +345,10 @@ flowchart LR
 | Método e rota (porta 8082) | O que faz | Sucesso |
 |---|---|---|
 | `POST /statements` | Recebe o extrato de uma data (multipart com `date` e `file`, CSV de até 5 MB e 50.000 linhas) e concilia a data. Reenviar a mesma data substitui o extrato | `200` com a conciliação da data (primeira página) |
-| `GET /reconciliations?date=yyyy-MM-dd&page=1&pageSize=50` | Conciliação de uma data: `summary` com a contagem de cada status e `totalItems` contam a data inteira; `items` traz só a página pedida (até 200 por página) | `200` |
+| `GET /reconciliations?date=yyyy-MM-dd&status=AmountMismatch&page=1&pageSize=50` | Conciliação de uma data. `status` é opcional e pode se repetir. `summary` conta cada status na data inteira; `totalItems` e `items` seguem o filtro, e `items` traz só a página pedida (até 200 por página) | `200` |
 
 - **Extrato:** CSV em UTF-8 com o cabeçalho `external_reference,date,amount`, a data de todas as linhas igual à do envio e o valor com ponto decimal e até 2 casas (`-40.50`). Uma linha inválida recusa o arquivo inteiro, e o extrato anterior da data continua valendo. Um arquivo só com o cabeçalho é um extrato vazio: substitui o anterior, e todo item do ledger da data vira `MissingInStatement`. O CSV não tem aspas, então uma referência com vírgula não cabe no extrato e o item dela fica sempre `MissingInStatement`. A resposta traz as 100 primeiras linhas inválidas em `errors` (`[{ "line": 3, "code": "invalid_amount" }]`, contando o cabeçalho como linha 1) e o total em `invalidLineCount`.
+- **Item:** `difference` é o extrato menos o razão, com o lado ausente valendo zero. A mesma referência pode se repetir numa data, então o que identifica um item é a data, a referência e a `position`.
 - **Sem `Idempotency-Key`:** reenviar o extrato de uma data substitui o anterior, então repetir o envio já é seguro.
 
 ### Roteiro: os 4 status
@@ -515,7 +518,7 @@ No PowerShell, o código de saída do último comando fica em `$LASTEXITCODE`; n
 |---|---|---|
 | 400 | `idempotency.key_required` | Escrita sem o header `Idempotency-Key` |
 | 400 | `idempotency.invalid_key` | Header com mais de um valor, com mais de 100 caracteres ou começando com `module:` (reservado) |
-| 400 | `request.invalid` | JSON malformado, data inválida, número fora do intervalo do tipo ou campo obrigatório ausente no envio do extrato |
+| 400 | `request.invalid` | JSON malformado, data inválida, número fora do intervalo do tipo, `status` desconhecido no filtro da conciliação ou campo obrigatório ausente no envio do extrato |
 | 401 | `auth.unauthenticated` | Sem token, ou token vencido, de outro emissor ou para outra API. Sem token, também numa rota inexistente |
 | 403 | `auth.forbidden` | Token válido, mas o papel não permite a operação |
 | 404 | `request.route_not_found` | Rota inexistente |
@@ -616,7 +619,7 @@ tests/
 ├─ CoreBanking.StatementGenerator.Tests
 ├─ CoreBanking.Auth.Client.Tests
 └─ CoreBanking.Testing                       o init.sql do banco, os logins e os tokens de teste, para as fixtures
-frontend/                      aplicação React: login, casca e testes de tela
+frontend/                      aplicação React: login, conciliação e testes de tela
 db/                            imagem do db-init e o script que cria databases e logins
 keycloak/                      imagem do Keycloak e o realm de demonstração
 scripts/                       verificação do CI: imagens e Actions fixadas

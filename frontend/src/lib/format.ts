@@ -32,6 +32,10 @@ export function formatBRL(
   return (signed ? signedBRL : unsignedBRL).format(value).replace("-", "\u2212")
 }
 
+/** An amount that one of the sides may not have. */
+export const formatAmount = (value: number | null) =>
+  value === null ? "—" : formatBRL(value)
+
 /** A date without a time ("2026-11-20") has no time zone, so it never goes through Date. */
 export function formatDate(isoDate: string): string {
   const [year, month, day] = isoDate.split("-")

@@ -6,4 +6,8 @@ public sealed record ReconciliationResult(
     ReconciliationStatus Status,
     Guid? JournalEntryId,
     decimal? LedgerAmount,
-    decimal? StatementAmount);
+    decimal? StatementAmount)
+{
+    // What the statement has beyond the ledger. A side without the item counts as zero.
+    public decimal Difference => (StatementAmount ?? 0m) - (LedgerAmount ?? 0m);
+}

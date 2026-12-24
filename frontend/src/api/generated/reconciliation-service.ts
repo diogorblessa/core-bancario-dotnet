@@ -113,6 +113,7 @@ export interface paths {
             parameters: {
                 query: {
                     date: string;
+                    status?: components["schemas"]["ReconciliationStatus"][];
                     page?: number;
                     pageSize?: number;
                 };
@@ -201,15 +202,18 @@ export interface components {
             instance?: null | string;
             code?: string;
         };
-        ReconciliationResult: {
+        ReconciliationItemView: {
             /** Format: date */
             date: string;
             externalReference: string;
+            /** Format: int32 */
+            position: number;
             status: components["schemas"]["ReconciliationStatus"];
             /** Format: uuid */
             journalEntryId: null | string;
             ledgerAmount: null | number;
             statementAmount: null | number;
+            difference: number;
         };
         /** @enum {unknown} */
         ReconciliationStatus: "Matched" | "MissingInLedger" | "MissingInStatement" | "AmountMismatch";
@@ -227,7 +231,7 @@ export interface components {
             page: number;
             /** Format: int32 */
             pageSize: number;
-            items: components["schemas"]["ReconciliationResult"][];
+            items: components["schemas"]["ReconciliationItemView"][];
         };
     };
     responses: never;

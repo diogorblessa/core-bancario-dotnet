@@ -1,4 +1,5 @@
 using CoreBanking.Reconciliation.Application.Abstractions;
+using CoreBanking.Reconciliation.Application.Reconciliations;
 using CoreBanking.Reconciliation.Domain.Matching;
 
 namespace CoreBanking.Reconciliation.Application.Tests.Fakes;
@@ -28,8 +29,16 @@ public sealed class InMemoryReconciliationResultRepository : IReconciliationResu
         return Task.CompletedTask;
     }
 
-    public Task<IReadOnlyList<ReconciliationResult>> GetPageAsync(DateOnly date, int skip, int take, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<ReconciliationResult>>((_results.GetValueOrDefault(date) ?? []).Skip(skip).Take(take).ToList());
+    // The position counts inside each reference, over the whole date, before the filter.
+    public Task<IReadOnlyList<ReconciliationItemView>> GetPageAsync(
+        DateOnly date, IReadOnlyCollection<ReconciliationStatus> statuses, int skip, int take, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ReconciliationItemView>>((_results.GetValueOrDefault(date) ?? [])
+            .GroupBy(r => r.ExternalReference, StringComparer.Ordinal)
+            .SelectMany(group => group.Select(ReconciliationItemView.From))
+            .Where(i => statuses.Count == 0 || statuses.Contains(i.Status))
+            .Skip(skip)
+            .Take(take)
+            .ToList());
 
     public Task<IReadOnlyDictionary<ReconciliationStatus, int>> CountByStatusAsync(DateOnly date, CancellationToken ct) =>
         Task.FromResult<IReadOnlyDictionary<ReconciliationStatus, int>>(

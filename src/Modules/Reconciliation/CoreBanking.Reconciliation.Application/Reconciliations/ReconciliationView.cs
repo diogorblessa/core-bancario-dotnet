@@ -9,4 +9,4 @@ public sealed record ReconciliationView(
     int TotalItems,
     int Page,
     int PageSize,
-    IReadOnlyList<ReconciliationResult> Items);
+    IReadOnlyList<ReconciliationItemView> Items);

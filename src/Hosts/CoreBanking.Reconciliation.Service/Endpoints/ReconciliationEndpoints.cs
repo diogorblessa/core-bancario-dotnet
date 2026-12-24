@@ -3,6 +3,7 @@ using System.Text;
 using CoreBanking.Hosting.Auth;
 using CoreBanking.Reconciliation.Application.Reconciliations;
 using CoreBanking.Reconciliation.Application.Statements;
+using CoreBanking.Reconciliation.Domain.Matching;
 using CoreBanking.Reconciliation.Infrastructure.Persistence;
 
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -57,7 +58,7 @@ public static class ReconciliationEndpoints
 
         using var csv = new StreamReader(file.OpenReadStream(), StrictUtf8, detectEncodingFromByteOrderMarks: false);
         await handler.HandleAsync(new IngestStatementCommand(date, csv), ct);
-        var view = await reconciliation.HandleAsync(date, 1, Paging.DefaultPageSize, ct);
+        var view = await reconciliation.HandleAsync(date, [], 1, Paging.DefaultPageSize, ct);
         await transaction.CommitAsync(ct);
 
         return TypedResults.Ok(view);
@@ -67,7 +68,16 @@ public static class ReconciliationEndpoints
         [FromQuery] DateOnly date,
         GetReconciliationHandler handler,
         CancellationToken ct,
+        [FromQuery(Name = "status")] ReconciliationStatus[]? status = null,
         int page = 1,
-        int pageSize = Paging.DefaultPageSize) =>
-        TypedResults.Ok(await handler.HandleAsync(date, page, pageSize, ct));
+        int pageSize = Paging.DefaultPageSize)
+    {
+        // The binding refuses an unknown name, but turns any number into a status.
+        if (status?.All(Enum.IsDefined) == false)
+        {
+            throw new BadHttpRequestException("The status is not one of the known values.");
+        }
+
+        return TypedResults.Ok(await handler.HandleAsync(date, status ?? [], page, pageSize, ct));
+    }
 }

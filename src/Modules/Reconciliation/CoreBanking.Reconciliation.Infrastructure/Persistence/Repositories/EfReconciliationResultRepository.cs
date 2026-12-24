@@ -1,4 +1,5 @@
 using CoreBanking.Reconciliation.Application.Abstractions;
+using CoreBanking.Reconciliation.Application.Reconciliations;
 using CoreBanking.Reconciliation.Domain.Matching;
 using CoreBanking.Reconciliation.Infrastructure.Persistence.Configurations;
 
@@ -26,15 +27,26 @@ internal sealed class EfReconciliationResultRepository(ReconciliationDbContext d
     }
 
     // Read-only: the results are shown, never changed in place.
-    public async Task<IReadOnlyList<ReconciliationResult>> GetPageAsync(DateOnly date, int skip, int take, CancellationToken ct) =>
-        await db.ReconciliationResults
-            .AsNoTracking()
-            .Where(r => r.Date == date)
+    public async Task<IReadOnlyList<ReconciliationItemView>> GetPageAsync(
+        DateOnly date, IReadOnlyCollection<ReconciliationStatus> statuses, int skip, int take, CancellationToken ct)
+    {
+        var results = db.ReconciliationResults.AsNoTracking().Where(r => r.Date == date);
+        if (statuses.Count > 0)
+        {
+            results = results.Where(r => statuses.Contains(r.Status));
+        }
+
+        // The position is a shadow property: only the query can read it.
+        var page = await results
             .OrderBy(r => r.ExternalReference)
             .ThenBy(r => EF.Property<int>(r, ReconciliationResultConfiguration.Position))
             .Skip(skip)
             .Take(take)
+            .Select(r => new { Result = r, Position = EF.Property<int>(r, ReconciliationResultConfiguration.Position) })
             .ToListAsync(ct);
+
+        return page.ConvertAll(row => ReconciliationItemView.From(row.Result, row.Position));
+    }
 
     public async Task<IReadOnlyDictionary<ReconciliationStatus, int>> CountByStatusAsync(DateOnly date, CancellationToken ct) =>
         await db.ReconciliationResults

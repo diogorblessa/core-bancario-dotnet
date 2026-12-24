@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json.Serialization;
 
 using CoreBanking.Hosting.Auth;
+using CoreBanking.Hosting.Cors;
 using CoreBanking.Hosting.OpenApi;
 using CoreBanking.Reconciliation.Infrastructure;
 using CoreBanking.Reconciliation.Infrastructure.Persistence;
@@ -21,6 +22,7 @@ builder.Services.AddHealthChecks().AddDbContextCheck<ReconciliationDbContext>(ta
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddReconciliationModule(builder.Configuration);
 builder.Services.AddCoreBankingAuth(builder.Configuration);
+builder.Services.AddCoreBankingCors(builder.Configuration);
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
 {
     // Authentication, authorization and routing reject these before any endpoint runs and set only the status;
@@ -88,6 +90,8 @@ if (app.Configuration.GetValue<bool>("OpenApi:Enabled"))
     });
 }
 
+// Before the authentication: the browser sends the preflight without a token.
+app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseUserLogScope();
