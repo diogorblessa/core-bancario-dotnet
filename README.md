@@ -234,7 +234,7 @@ Os erros de requisição e de negócio saem como ProblemDetails ([RFC 9457](http
 }
 ```
 
-Os logs da API saem em JSON no console (`docker compose logs api`). O `TraceId` de cada linha de log é o trecho do meio do `traceId` da resposta (`544de755…` no exemplo), então um erro devolvido ao cliente leva direto às linhas de log daquela requisição. As escritas também registram a `IdempotencyKey`, e toda requisição autenticada, o usuário (`UserId`, o `sub` do token) e o cliente (`ClientId`, o `azp`). O motivo de um token recusado sai no log, e não na resposta. O serviço de conciliação loga no mesmo formato (`docker compose logs reconciliation`), e cada mensagem que vai para a DLQ gera uma linha `Error`.
+Os logs da API saem em JSON no console (`docker compose logs api`). O `TraceId` de cada linha de log é o trecho do meio do `traceId` da resposta (`544de755…` no exemplo), então um erro devolvido ao cliente leva direto às linhas de log daquela requisição. As escritas também registram a `IdempotencyKey`, e toda requisição autenticada, o usuário (`UserId`, o `sub` do token) e o cliente (`ClientId`, o `azp`). Quando um token é recusado, o header `WWW-Authenticate` da resposta traz um resumo do motivo, e o log, o erro completo. O serviço de conciliação loga no mesmo formato (`docker compose logs reconciliation`), e cada mensagem que vai para a DLQ gera uma linha `Error`.
 
 ### Documentação da API
 

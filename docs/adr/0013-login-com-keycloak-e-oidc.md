@@ -35,7 +35,7 @@ Quem chama as APIs:
 
 - **Quem vê o CPF completo:** o worker, no `GET /loans`, porque o arquivo regulatório exige os 11 dígitos. O download do arquivo, que entra com a tela de relatórios, será só do supervisor.
 - **Recusas com o mesmo formato dos outros erros:** `401 auth.unauthenticated` (sem token ou token inválido) e `403 auth.forbidden` (token válido, papel errado), em ProblemDetails.
-- **Rastro:** os logs de cada requisição autenticada levam o `UserId` (`sub`) e o `ClientId` (`azp`). O motivo de um token recusado fica no log, e não na resposta.
+- **Rastro:** os logs de cada requisição autenticada levam o `UserId` (`sub`) e o `ClientId` (`azp`). Quando um token é recusado, o corpo da resposta não diz o motivo: o header `WWW-Authenticate` traz um resumo, como manda o padrão do OAuth, e o log traz o erro completo.
 
 ## Alternativas consideradas
 

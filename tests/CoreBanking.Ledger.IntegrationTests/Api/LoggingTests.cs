@@ -69,7 +69,8 @@ public sealed class LoggingTests(SqlServerFixture fixture)
         Assert.Equal("client-42", ScopeValue(entryLog, "ClientId"));
     }
 
-    // The client only sees a 401. The reason (an expired token, or the issuer's keys out of reach) is in the log.
+    // The client gets a 401 and at most a short reason in WWW-Authenticate. The full error (an expired token, or the
+    // issuer's keys out of reach) is in the log.
     [Fact]
     public async Task Get_WithRefusedToken_LogsReason()
     {
