@@ -10,10 +10,12 @@ using CoreBanking.Ledger.Application.Queries;
 using CoreBanking.Ledger.Application.Transfers;
 using CoreBanking.Ledger.Application.Withdrawals;
 using CoreBanking.Ledger.Contracts.Customers;
+using CoreBanking.Ledger.Contracts.Periods;
 using CoreBanking.Ledger.Contracts.Postings;
 using CoreBanking.Ledger.Infrastructure.Customers;
 using CoreBanking.Ledger.Infrastructure.Idempotency;
 using CoreBanking.Ledger.Infrastructure.Outbox;
+using CoreBanking.Ledger.Infrastructure.Periods;
 using CoreBanking.Ledger.Infrastructure.Persistence;
 using CoreBanking.Ledger.Infrastructure.Persistence.Repositories;
 using CoreBanking.Ledger.Infrastructure.Postings;
@@ -63,6 +65,7 @@ public static class DependencyInjection
         // What other modules may call: the interfaces in Ledger.Contracts.
         services.AddSingleton<ILedgerPostingService, LedgerPostingService>();
         services.AddScoped<ICustomerLookup, LedgerCustomerLookup>();
+        services.AddScoped<IAccountingPeriodLookup, LedgerAccountingPeriodLookup>();
 
         // Publishes the outbox every second. It opens a scope per cycle, because the DbContext is scoped.
         services.AddHostedService<OutboxRelay>();

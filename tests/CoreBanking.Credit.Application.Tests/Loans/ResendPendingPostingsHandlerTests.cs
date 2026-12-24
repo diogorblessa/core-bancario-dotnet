@@ -10,6 +10,22 @@ public sealed class ResendPendingPostingsHandlerTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // A contract held by a request for longer than the lock's wait is left for the next cycle. Before, the conflict
+    // stopped the whole cycle, and every contract after it waited too.
+    [Fact]
+    public async Task Resend_ContractLockedTooLong_SkipsItAndResendsTheOthers()
+    {
+        var busy = _context.AddPendingGrant("key-1");
+        var free = _context.AddPendingGrant("key-2");
+        _context.Locks.BusyName = $"loan:{busy.Id}";
+
+        var posted = await _context.Resend.HandleAsync(Ct);
+
+        Assert.Equal(1, posted);
+        Assert.Equal(LoanStatus.PendingGrant, busy.Status);
+        Assert.Equal(LoanStatus.Active, free.Status);
+    }
+
     [Fact]
     public async Task Resend_CompletesPendingWithSameKey()
     {

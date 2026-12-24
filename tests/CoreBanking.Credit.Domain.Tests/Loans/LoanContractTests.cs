@@ -43,6 +43,20 @@ public class LoanContractTests
     public void Create_EmptySchedule_Throws() =>
         AssertRejected("loan.invalid_schedule", () => Create(1000.00m, []));
 
+    [Fact]
+    public void Create_MoreThanMaxInstallments_Throws() =>
+        AssertRejected(
+            "loan.invalid_schedule",
+            () => Create(LoanContract.MaxInstallments + 1, MonthlySchedule(LoanContract.MaxInstallments + 1)));
+
+    [Fact]
+    public void Create_MaxInstallments_IsAccepted()
+    {
+        var loan = Create(LoanContract.MaxInstallments, MonthlySchedule(LoanContract.MaxInstallments));
+
+        Assert.Equal(420, loan.Installments.Count);
+    }
+
     [Theory]
     [InlineData("2026-11-10", "2026-10-10")]
     [InlineData("2026-10-10", "2026-10-10")]
@@ -382,6 +396,10 @@ public class LoanContractTests
         LoanContract.Create(CustomerId, "2.1.1.000001", principal, GrantDate, schedule, "key-1", "hash-1");
 
     private static LoanContract PendingLoan() => Create(1000.00m, Schedule);
+
+    // One installment of 1.00 a month, so the principal equals the count.
+    private static ScheduledInstallment[] MonthlySchedule(int count) =>
+        [.. Enumerable.Range(1, count).Select(month => new ScheduledInstallment(GrantDate.AddMonths(month), 1.00m))];
 
     private static LoanContract ActiveLoan()
     {

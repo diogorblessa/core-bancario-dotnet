@@ -19,8 +19,10 @@ services:
       MSSQL_PID: Developer
       # Senha só para desenvolvimento local; sobrescreva via .env (ver .env.example)
       MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:-CoreBanking_Dev_2026!}
+    # Loopback only, like every port here: the default passwords are public, so on 0.0.0.0 anyone on the
+    # network could log in as sa.
     ports:
-      - "1433:1433"
+      - "127.0.0.1:1433:1433"
     volumes:
       - sqlserver-data:/var/opt/mssql
     healthcheck:
@@ -39,8 +41,8 @@ services:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-corebanking}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-CoreBanking_Dev_2026}
     ports:
-      - "5672:5672"   # AMQP
-      - "15672:15672" # management UI
+      - "127.0.0.1:5672:5672"   # AMQP
+      - "127.0.0.1:15672:15672" # management UI
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
@@ -86,7 +88,7 @@ services:
       # No depends_on for rabbitmq: the API starts without the broker and the relay retries every second.
       ConnectionStrings__RabbitMq: *rabbitmq-connection
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     # The image has no curl: bash opens the connection and writes the request by hand. Healthy once /health/ready
     # answers 200, that is, once the API reaches the database.
     healthcheck:
@@ -134,7 +136,7 @@ services:
       # No depends_on for rabbitmq either: the consumer retries the connection every 5 seconds.
       ConnectionStrings__RabbitMq: *rabbitmq-connection
     ports:
-      - "8082:8080"
+      - "127.0.0.1:8082:8080"
     depends_on:
       sqlserver:
         condition: service_healthy

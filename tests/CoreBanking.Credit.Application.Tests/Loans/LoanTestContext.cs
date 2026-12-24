@@ -27,20 +27,23 @@ internal sealed class LoanTestContext
 
         // 01:00 UTC of the next day is still 22:00 of Today in Sao Paulo.
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 4, 21, 1, 0, 0, TimeSpan.Zero));
-        var locks = new FakeLoanLock();
 
         Grant = new GrantLoanHandler(
-            Contracts, UnitOfWork, locks, new FakeCustomerLookup(Customer), Ledger, time,
+            Contracts, UnitOfWork, Locks, new FakeCustomerLookup(Customer), Periods, Ledger, time,
             NullLogger<GrantLoanHandler>.Instance);
         Pay = new PayInstallmentHandler(
-            Contracts, UnitOfWork, locks, Ledger, time, NullLogger<PayInstallmentHandler>.Instance);
+            Contracts, UnitOfWork, Locks, Periods, Ledger, time, NullLogger<PayInstallmentHandler>.Instance);
         Resend = new ResendPendingPostingsHandler(
-            Contracts, UnitOfWork, locks, Ledger, time, NullLogger<ResendPendingPostingsHandler>.Instance);
+            Contracts, UnitOfWork, Locks, Ledger, time, NullLogger<ResendPendingPostingsHandler>.Instance);
     }
 
     public InMemoryLoanContractRepository Contracts { get; } = new();
 
     public FakeUnitOfWork UnitOfWork { get; } = new();
+
+    public FakeAccountingPeriodLookup Periods { get; } = new();
+
+    public FakeLoanLock Locks { get; } = new();
 
     public FakeLedgerPostingService Ledger { get; }
 

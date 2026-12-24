@@ -1,6 +1,7 @@
 using CoreBanking.Credit.Application.Abstractions;
 using CoreBanking.Credit.Domain;
 using CoreBanking.Credit.Domain.Loans;
+using CoreBanking.Ledger.Contracts.Periods;
 using CoreBanking.Ledger.Contracts.Postings;
 
 using Microsoft.Extensions.Logging;
@@ -12,6 +13,7 @@ public sealed partial class PayInstallmentHandler(
     ILoanContractRepository contracts,
     IUnitOfWork unitOfWork,
     ILoanLock locks,
+    IAccountingPeriodLookup periods,
     ILedgerPostingService ledger,
     TimeProvider time,
     ILogger<PayInstallmentHandler> logger)
@@ -32,6 +34,18 @@ public sealed partial class PayInstallmentHandler(
 
         var paymentDate = command.PaymentDate ?? CreditClock.Today(time);
         var installment = contract.StartPayment(command.Number, command.Amount, paymentDate);
+
+        // After the domain's own checks, so their errors come first. Nothing is saved: the payment is undone in memory.
+        try
+        {
+            await LoanPostings.EnsurePeriodOpenAsync(periods, paymentDate, ct);
+        }
+        catch (LedgerRejectedException)
+        {
+            contract.CancelPayment(installment.Number);
+            throw;
+        }
+
         await unitOfWork.SaveChangesAsync(ct);
 
         var key = LoanPostings.PaymentKey(contract.Id, installment.Number, paymentDate);

@@ -9,14 +9,19 @@ using CoreBanking.Ledger.Contracts.Postings;
 using CoreBanking.Ledger.Domain;
 using CoreBanking.Ledger.Infrastructure.Idempotency;
 
+using Microsoft.Extensions.Logging;
+
 namespace CoreBanking.Ledger.Infrastructure.Postings;
 
 // The in-process entry to the ledger for other modules. It goes through the same IdempotentExecutor as the HTTP API,
 // and only types from Ledger.Contracts leave it.
-internal sealed class LedgerPostingService(IdempotentExecutor executor) : ILedgerPostingService
+internal sealed partial class LedgerPostingService(IdempotentExecutor executor, ILogger<LedgerPostingService> logger)
+    : ILedgerPostingService
 {
     // Saved with the key like the HTTP status of a posting route; no one reads it here.
     private const int Created = 201;
+
+    private const string KeyReuseMismatch = "idempotency.key_reuse_mismatch";
 
     public async Task<LedgerPostingResult> PostAsync(
         LedgerPostingRequest request, string idempotencyKey, CancellationToken ct)
@@ -39,6 +44,15 @@ internal sealed class LedgerPostingService(IdempotentExecutor executor) : ILedge
 
             return new LedgerPostingResult(saved.JournalEntryId, result.Replayed);
         }
+        catch (DomainException ex) when (ex.Code == KeyReuseMismatch)
+        {
+            // The key was already posted, with a different request: a bug in the caller, or a change in what it sends
+            // (a new description, for instance). Not a refusal, so the caller does not undo an operation the ledger
+            // keeps: it stays pending, and this log is the alert.
+            LogKeyReuseMismatch(logger, idempotencyKey);
+
+            throw new InvalidOperationException($"{KeyReuseMismatch}: {ex.Message}", ex);
+        }
         catch (DomainException ex)
         {
             throw new LedgerRejectedException(ex.Code, ex.Message);
@@ -49,6 +63,10 @@ internal sealed class LedgerPostingService(IdempotentExecutor executor) : ILedge
             throw new LedgerRejectedException("account.not_found", ex.Message);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message =
+        "Ledger key {LedgerKey} was already posted with a different request; the caller keeps it pending")]
+    private static partial void LogKeyReuseMismatch(ILogger logger, string ledgerKey);
 
     // The prefix keeps these hashes apart from the HTTP ones, which start with the method and the path.
     private static string Hash(LedgerPostingRequest request)

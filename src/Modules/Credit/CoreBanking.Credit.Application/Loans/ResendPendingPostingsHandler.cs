@@ -17,8 +17,6 @@ public sealed partial class ResendPendingPostingsHandler(
     TimeProvider time,
     ILogger<ResendPendingPostingsHandler> logger)
 {
-    private const string ClosedPeriod = "entry.booking_date_in_closed_period";
-
     // Returns how many postings the ledger confirmed.
     public async Task<int> HandleAsync(CancellationToken ct)
     {
@@ -26,7 +24,22 @@ public sealed partial class ResendPendingPostingsHandler(
 
         foreach (var contractId in (await contracts.GetWithPendingPostingsAsync(ct)).Select(c => c.Id).ToList())
         {
-            await using var contractLock = await locks.AcquireAsync(LoanPostings.ContractLock(contractId), ct);
+            IAsyncDisposable contractLock;
+
+            try
+            {
+                contractLock = await locks.AcquireAsync(LoanPostings.ContractLock(contractId), ct);
+            }
+            catch (ConcurrencyConflictException)
+            {
+                // A request has held this contract for longer than the lock waits. It stays pending for the next cycle,
+                // and the other contracts are not held up by it.
+                LogBusy(logger, contractId);
+
+                continue;
+            }
+
+            await using var heldLock = contractLock;
 
             // Read again under the lock: the request that was running may have finished it.
             var contract = await contracts.GetAsync(contractId, ct);
@@ -72,7 +85,7 @@ public sealed partial class ResendPendingPostingsHandler(
             {
                 await ledger.PostAsync(request(), key(), ct);
             }
-            catch (LedgerRejectedException ex) when (ex.Code == ClosedPeriod)
+            catch (LedgerRejectedException ex) when (ex.Code == LoanPostings.ClosedPeriod)
             {
                 // The period closed while this was pending. The old key was never posted (the ledger would have
                 // replayed it) and can no longer be. Saved before the call, so a lost response is resent with this date.
@@ -104,6 +117,9 @@ public sealed partial class ResendPendingPostingsHandler(
 
         return true;
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Loan {ContractId} is locked by another operation, left for the next cycle")]
+    private static partial void LogBusy(ILogger logger, Guid contractId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Pending posting confirmed by the ledger (ledger key {LedgerKey})")]
     private static partial void LogPosted(ILogger logger, string ledgerKey);

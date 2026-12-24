@@ -63,6 +63,7 @@ docker compose up
 - O SQL Server fica em `localhost:1433` (usuário `sa`). A senha padrão de desenvolvimento está em [`.env.example`](.env.example). Para trocar, copie o arquivo para `.env`.
 - O RabbitMQ fica em `localhost:5672`, e o painel de gestão em `http://localhost:15672`. Usuário e senha padrão também estão no [`.env.example`](.env.example).
 - O Floci, emulador do S3, fica em `http://localhost:4566`, com o bucket `regulatory-reports` já criado. Ele aceita qualquer credencial não vazia, por exemplo `test`/`test`.
+- Todas as portas ficam só no `127.0.0.1`, porque as senhas padrão são públicas: outra máquina da rede não alcança o banco nem o broker.
 
 Testes:
 
@@ -254,7 +255,7 @@ Também vão para a DLQ, sem retry, os eventos recusados por regra de negócio: 
 | 415 | `request.unsupported_media_type` | Corpo sem `Content-Type: application/json` |
 | 409 | `concurrency.conflict` | Conflito de concorrência que persistiu depois das 3 tentativas. No crédito, sem novas tentativas |
 | 422 | `idempotency.key_reuse_mismatch` | Chave já usada com outra requisição |
-| 422 | `customer.name_required`, `customer.name_too_long` | Nome vazio ou com mais de 200 caracteres |
+| 422 | `customer.name_required`, `customer.name_too_long`, `customer.invalid_name` | Nome vazio, com mais de 200 caracteres ou com caractere de controle ou que o XML não aceita |
 | 422 | `customer.document_required`, `customer.invalid_document` | CPF ausente ou com dígito verificador inválido |
 | 422 | `customer.document_already_registered` | CPF já cadastrado |
 | 422 | `money.negative`, `money.invalid_scale` | Valor negativo ou com mais de 2 casas decimais |
@@ -276,7 +277,7 @@ Também vão para a DLQ, sem retry, os eventos recusados por regra de negócio: 
 | 422 | `period.already_closed`, `period.out_of_order`, `period.not_ended` | Fechamento repetido, fora de ordem ou de um mês que não terminou |
 | 422 | `balance.as_of_in_future` | Saldo pedido para uma data futura |
 | 422 | `loan.invalid_amount` | Principal ou parcela zero, negativo, com mais de 2 casas ou acima do limite |
-| 422 | `loan.invalid_schedule`, `loan.schedule_mismatch` | Sem parcelas, vencimentos fora de ordem ou não posteriores à concessão, ou parcelas que não somam o principal |
+| 422 | `loan.invalid_schedule`, `loan.schedule_mismatch` | Sem parcelas ou com mais de 420, vencimentos fora de ordem ou não posteriores à concessão, ou parcelas que não somam o principal |
 | 422 | `loan.not_active`, `loan.installment_already_paid` | Pagamento de contrato pendente, recusado ou quitado, ou de parcela já paga com outro valor |
 | 422 | `loan.installment_out_of_order`, `loan.partial_payment_not_supported` | Parcela que não é a próxima em aberto, ou valor diferente do da parcela |
 | 422 | `loan.payment_pending`, `loan.payment_before_grant` | Outra parcela esperando o ledger, ou data de pagamento anterior à concessão |
@@ -359,6 +360,7 @@ Arquivos de raiz que valem para toda a solution:
 
 - [Auditoria da fase 1](docs/auditoria/2026-12-07-auditoria-fase-1.md): integridade financeira, concorrência, idempotência, segurança e dívida técnica. Cada achado tem evidência reproduzida ou citação de código. Os 7 bugs foram corrigidos, cada um com um teste que falhava antes da correção.
 - [Auditoria da fase 2](docs/auditoria/2026-12-19-auditoria-fase-2.md): garantias de entrega entre o ledger e a conciliação, extração do serviço, regras de casamento e upload do extrato. Os 4 bugs e as 2 dívidas foram corrigidos, e os cenários de falha que não tinham teste ganharam um, menos o de dois relays, que é decisão documentada.
+- [Auditoria da fase 3](docs/auditoria/2026-12-23-auditoria-fase-3.md): integração do crédito com o ledger, trava por contrato, relatório regulatório e um checklist de segurança de 14 itens. Os 6 bugs e as 4 dívidas foram corrigidos, cada um com um teste que falhava antes da correção, menos as portas do compose, que são configuração.
 
 ## Como o projeto é desenvolvido
 

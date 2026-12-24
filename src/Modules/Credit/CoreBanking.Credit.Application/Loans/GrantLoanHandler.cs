@@ -2,6 +2,7 @@ using CoreBanking.Credit.Application.Abstractions;
 using CoreBanking.Credit.Domain;
 using CoreBanking.Credit.Domain.Loans;
 using CoreBanking.Ledger.Contracts.Customers;
+using CoreBanking.Ledger.Contracts.Periods;
 using CoreBanking.Ledger.Contracts.Postings;
 
 using Microsoft.Extensions.Logging;
@@ -15,6 +16,7 @@ public sealed partial class GrantLoanHandler(
     IUnitOfWork unitOfWork,
     ILoanLock locks,
     ICustomerLookup customers,
+    IAccountingPeriodLookup periods,
     ILedgerPostingService ledger,
     TimeProvider time,
     ILogger<GrantLoanHandler> logger)
@@ -49,6 +51,9 @@ public sealed partial class GrantLoanHandler(
             command.Installments,
             command.IdempotencyKey,
             command.RequestHash);
+
+        // After the domain's own checks, so their errors come first, as when only the ledger checked the period.
+        await LoanPostings.EnsurePeriodOpenAsync(periods, contract.GrantPostingDate, ct);
 
         // Taken before the contract is visible to the resender.
         await using var contractLock = await locks.AcquireAsync(LoanPostings.ContractLock(contract.Id), ct);
