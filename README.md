@@ -63,6 +63,7 @@ docker compose up
 - O SQL Server fica em `localhost:1433` (usuário `sa`). A senha padrão de desenvolvimento está em [`.env.example`](.env.example). Para trocar, copie o arquivo para `.env`.
 - O RabbitMQ fica em `localhost:5672`, e o painel de gestão em `http://localhost:15672`. Usuário e senha padrão também estão no [`.env.example`](.env.example).
 - O Floci, emulador do S3, fica em `http://localhost:4566`, com o bucket `regulatory-reports` já criado. Ele aceita qualquer credencial não vazia, por exemplo `test`/`test`.
+- Todas as portas ficam só no `127.0.0.1`, porque as senhas padrão são públicas: outra máquina da rede não alcança o banco nem o broker.
 
 Testes:
 
