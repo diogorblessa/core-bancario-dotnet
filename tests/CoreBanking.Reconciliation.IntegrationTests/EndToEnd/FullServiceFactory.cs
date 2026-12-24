@@ -1,4 +1,5 @@
 using CoreBanking.Reconciliation.Service;
+using CoreBanking.Testing.Auth;
 
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -12,6 +13,14 @@ public sealed class FullServiceFactory(IConfiguration configuration) : WebApplic
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder) =>
         builder
+            .UseTestJwtBearer()
             .UseSetting("ConnectionStrings:Reconciliation", configuration.GetConnectionString("Reconciliation"))
             .UseSetting("ConnectionStrings:RabbitMq", configuration.GetConnectionString("RabbitMq"));
+
+    // Every client starts with a token that has the four roles, so tests that are not about permissions need not set one.
+    protected override void ConfigureClient(HttpClient client)
+    {
+        base.ConfigureClient(client);
+        client.WithToken(TestTokens.Create(TestTokens.ReconciliationAudience, TestTokens.AllRoles));
+    }
 }

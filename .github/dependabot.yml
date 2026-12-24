@@ -14,6 +14,8 @@ updates:
     ignore:
       - dependency-name: "Microsoft.AspNetCore.*"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Bcl.*"
+        update-types: ["version-update:semver-major"]
       - dependency-name: "Microsoft.EntityFrameworkCore*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "Microsoft.Extensions.*"
@@ -24,6 +26,7 @@ updates:
       dotnet:
         patterns:
           - "Microsoft.AspNetCore.*"
+          - "Microsoft.Bcl.*"
           - "Microsoft.EntityFrameworkCore*"
           - "Microsoft.Extensions.*"
           - "dotnet-ef"

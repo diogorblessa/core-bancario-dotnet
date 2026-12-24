@@ -10,6 +10,7 @@ using CoreBanking.RegulatoryReporting.Worker.Api;
 using CoreBanking.RegulatoryReporting.Worker.Hosting;
 using CoreBanking.RegulatoryReporting.Worker.Reporting;
 using CoreBanking.RegulatoryReporting.Worker.Storage;
+using CoreBanking.Testing.Auth;
 
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -96,9 +97,9 @@ public sealed class ReportFlowTests(SqlServerFixture sql, FlociFixture floci)
         Assert.False(await CreateStore(s3).ExistsForPeriodAsync(EndOfMonth(MonthNext), ct));
     }
 
-    // The job as the worker builds it, with an HttpClient pointed at the API in memory.
+    // The job as the worker builds it, with an HttpClient pointed at the API in memory and the worker's only role.
     private static ReportJob CreateJob(ReportApiFactory api, Amazon.S3.IAmazonS3 s3) =>
-        new(new CoreBankingApiClient(api.CreateClient()),
+        new(new CoreBankingApiClient(api.CreateClient().WithToken(TestTokens.Create(TestTokens.LedgerAudience, ["reporting"]))),
             CreateStore(s3),
             TimeProvider.System,
             Options.Create(new ReportingOptions { InstitutionCode = "99999999" }),

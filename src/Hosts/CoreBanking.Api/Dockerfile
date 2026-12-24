@@ -12,6 +12,7 @@ COPY src/Modules/Credit/CoreBanking.Credit.Domain/*.csproj src/Modules/Credit/Co
 COPY src/Modules/Credit/CoreBanking.Credit.Application/*.csproj src/Modules/Credit/CoreBanking.Credit.Application/
 COPY src/Modules/Credit/CoreBanking.Credit.Infrastructure/*.csproj src/Modules/Credit/CoreBanking.Credit.Infrastructure/
 COPY src/Modules/Credit/CoreBanking.Credit.Contracts/*.csproj src/Modules/Credit/CoreBanking.Credit.Contracts/
+COPY src/Shared/CoreBanking.Hosting/*.csproj src/Shared/CoreBanking.Hosting/
 COPY src/Hosts/CoreBanking.Api/*.csproj src/Hosts/CoreBanking.Api/
 RUN dotnet restore src/Hosts/CoreBanking.Api/CoreBanking.Api.csproj
 

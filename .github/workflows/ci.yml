@@ -73,6 +73,23 @@ jobs:
           fetch_token curl "http://localhost:8180/$path" | check_claims
           fetch_token docker compose run --rm --no-deps -T --entrypoint curl floci-init "http://keycloak:8080/$path" | check_claims
 
+      # The APIs against the real Keycloak: no token is refused, and the operations client's token is accepted by both.
+      # The 404 comes from the service itself (no statement for the date), so the token was accepted there too.
+      - name: API authorization smoke test
+        run: |
+          expect() {
+            answer=$(curl --silent --show-error --write-out '\n%{http_code}' "${@:3}")
+            echo "$answer"
+            test "$(tail -n 1 <<< "$answer")" = "$1" && grep --quiet --fixed-strings "$2" <<< "$answer"
+          }
+          token=$(curl --fail --silent --show-error \
+            -d grant_type=client_credentials -d client_id=core-banking-operations -d client_secret=operations-dev-secret-2026 \
+            http://localhost:8180/realms/core-banking/protocol/openid-connect/token | jq --raw-output --exit-status .access_token)
+          expect 401 '"code":"auth.unauthenticated"' http://localhost:8080/periods/2026-01
+          expect 200 '"isClosed":false' -H "Authorization: Bearer $token" http://localhost:8080/periods/2026-01
+          expect 401 '"code":"auth.unauthenticated"' "http://localhost:8082/reconciliations?date=2026-01-02"
+          expect 404 '"code":"statement.not_found"' -H "Authorization: Bearer $token" "http://localhost:8082/reconciliations?date=2026-01-02"
+
       - name: Compose logs
         if: failure()
         run: docker compose logs

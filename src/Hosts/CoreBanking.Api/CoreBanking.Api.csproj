@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Modules\Credit\CoreBanking.Credit.Infrastructure\CoreBanking.Credit.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Ledger\CoreBanking.Ledger.Infrastructure\CoreBanking.Ledger.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Shared\CoreBanking.Hosting\CoreBanking.Hosting.csproj" />
   </ItemGroup>
 
   <ItemGroup>

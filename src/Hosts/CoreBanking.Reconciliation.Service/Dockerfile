@@ -10,11 +10,13 @@ COPY src/Modules/Reconciliation/CoreBanking.Reconciliation.Domain/*.csproj src/M
 COPY src/Modules/Reconciliation/CoreBanking.Reconciliation.Application/*.csproj src/Modules/Reconciliation/CoreBanking.Reconciliation.Application/
 COPY src/Modules/Reconciliation/CoreBanking.Reconciliation.Infrastructure/*.csproj src/Modules/Reconciliation/CoreBanking.Reconciliation.Infrastructure/
 COPY src/Modules/Reconciliation/CoreBanking.Reconciliation.Contracts/*.csproj src/Modules/Reconciliation/CoreBanking.Reconciliation.Contracts/
+COPY src/Shared/CoreBanking.Hosting/*.csproj src/Shared/CoreBanking.Hosting/
 COPY src/Hosts/CoreBanking.Reconciliation.Service/*.csproj src/Hosts/CoreBanking.Reconciliation.Service/
 RUN dotnet restore src/Hosts/CoreBanking.Reconciliation.Service/CoreBanking.Reconciliation.Service.csproj
 
 COPY src/Modules/Ledger/CoreBanking.Ledger.Contracts/ src/Modules/Ledger/CoreBanking.Ledger.Contracts/
 COPY src/Modules/Reconciliation/ src/Modules/Reconciliation/
+COPY src/Shared/CoreBanking.Hosting/ src/Shared/CoreBanking.Hosting/
 COPY src/Hosts/CoreBanking.Reconciliation.Service/ src/Hosts/CoreBanking.Reconciliation.Service/
 RUN dotnet publish src/Hosts/CoreBanking.Reconciliation.Service/CoreBanking.Reconciliation.Service.csproj -c Release -o /app --no-restore
 

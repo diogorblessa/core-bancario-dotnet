@@ -1,6 +1,7 @@
 using CoreBanking.Ledger.Infrastructure;
 using CoreBanking.Ledger.Infrastructure.Persistence;
 using CoreBanking.Ledger.IntegrationTests.Api;
+using CoreBanking.Testing.Auth;
 using CoreBanking.Testing.Database;
 
 using Microsoft.EntityFrameworkCore;
@@ -77,6 +78,12 @@ public sealed class SqlServerFixture : IAsyncLifetime
     public HttpClient CreateApiClient() => Api.CreateDefaultClient(new IdempotencyKeyHandler());
 
     public HttpClient CreateApiClientWithoutKeys() => Api.CreateClient();
+
+    // Only these roles, instead of all four.
+    public HttpClient CreateApiClientAs(params string[] roles) =>
+        CreateApiClient().WithToken(TestTokens.Create(TestTokens.LedgerAudience, roles));
+
+    public HttpClient CreateAnonymousApiClient() => CreateApiClient().WithoutToken();
 
     // The API's root services, for tests that call HandlerRunner directly.
     public IServiceProvider ApiServices => Api.Services;
