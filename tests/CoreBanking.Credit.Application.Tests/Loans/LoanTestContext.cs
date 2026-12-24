@@ -30,10 +30,10 @@ internal sealed class LoanTestContext
         var locks = new FakeLoanLock();
 
         Grant = new GrantLoanHandler(
-            Contracts, UnitOfWork, locks, new FakeCustomerLookup(Customer), Ledger, time,
+            Contracts, UnitOfWork, locks, new FakeCustomerLookup(Customer), Periods, Ledger, time,
             NullLogger<GrantLoanHandler>.Instance);
         Pay = new PayInstallmentHandler(
-            Contracts, UnitOfWork, locks, Ledger, time, NullLogger<PayInstallmentHandler>.Instance);
+            Contracts, UnitOfWork, locks, Periods, Ledger, time, NullLogger<PayInstallmentHandler>.Instance);
         Resend = new ResendPendingPostingsHandler(
             Contracts, UnitOfWork, locks, Ledger, time, NullLogger<ResendPendingPostingsHandler>.Instance);
     }
@@ -41,6 +41,8 @@ internal sealed class LoanTestContext
     public InMemoryLoanContractRepository Contracts { get; } = new();
 
     public FakeUnitOfWork UnitOfWork { get; } = new();
+
+    public FakeAccountingPeriodLookup Periods { get; } = new();
 
     public FakeLedgerPostingService Ledger { get; }
 

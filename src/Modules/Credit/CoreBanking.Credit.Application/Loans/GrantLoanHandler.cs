@@ -2,6 +2,7 @@ using CoreBanking.Credit.Application.Abstractions;
 using CoreBanking.Credit.Domain;
 using CoreBanking.Credit.Domain.Loans;
 using CoreBanking.Ledger.Contracts.Customers;
+using CoreBanking.Ledger.Contracts.Periods;
 using CoreBanking.Ledger.Contracts.Postings;
 
 using Microsoft.Extensions.Logging;
@@ -15,6 +16,7 @@ public sealed partial class GrantLoanHandler(
     IUnitOfWork unitOfWork,
     ILoanLock locks,
     ICustomerLookup customers,
+    IAccountingPeriodLookup periods,
     ILedgerPostingService ledger,
     TimeProvider time,
     ILogger<GrantLoanHandler> logger)
@@ -41,11 +43,14 @@ public sealed partial class GrantLoanHandler(
         var customer = (await customers.GetAsync([command.CustomerId], ct)).SingleOrDefault()
             ?? throw new NotFoundException("Customer", command.CustomerId);
 
+        var grantDate = command.GrantDate ?? CreditClock.Today(time);
+        await LoanPostings.EnsurePeriodOpenAsync(periods, grantDate, ct);
+
         var contract = LoanContract.Create(
             customer.Id,
             customer.AccountCode,
             command.Principal,
-            command.GrantDate ?? CreditClock.Today(time),
+            grantDate,
             command.Installments,
             command.IdempotencyKey,
             command.RequestHash);

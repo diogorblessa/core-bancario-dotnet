@@ -48,6 +48,22 @@ public sealed class PayInstallmentHandlerTests
         Assert.Equal(LoanTestContext.Today, view.Installments[0].PaidOn);
     }
 
+    // Same rule as the grant: a date already closed never reaches the pending state the resender would redate.
+    [Fact]
+    public async Task Payment_DateInClosedPeriod_ThrowsWithoutSavingOrPosting()
+    {
+        var contract = _context.AddActive();
+        _context.Periods.ClosedThrough = new DateOnly(2026, 3, 31);
+
+        var error = await Assert.ThrowsAsync<LedgerRejectedException>(
+            () => _context.Pay.HandleAsync(new PayInstallmentCommand(contract.Id, 1, 100.10m, new DateOnly(2026, 3, 31)), Ct));
+
+        Assert.Equal("entry.booking_date_in_closed_period", error.Code);
+        Assert.Equal(InstallmentStatus.Open, contract.Installments[0].Status);
+        Assert.Empty(_context.Ledger.Calls);
+        Assert.Equal(0, _context.UnitOfWork.SaveChangesCalls);
+    }
+
     [Fact]
     public async Task Payment_InsufficientBalance_IsRejectedAndInstallmentReopens()
     {

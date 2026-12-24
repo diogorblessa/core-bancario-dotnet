@@ -65,6 +65,22 @@ public sealed class GrantLoanHandlerTests
         Assert.Equal(2, _context.UnitOfWork.SaveChangesCalls);
     }
 
+    // Refused before anything is saved. Saved as pending, a technical failure on the first ledger call would let the
+    // resender redate it to today and grant it anyway.
+    [Fact]
+    public async Task Grant_DateInClosedPeriod_ThrowsWithoutSavingOrPosting()
+    {
+        _context.Periods.ClosedThrough = new DateOnly(2026, 3, 31);
+
+        var error = await Assert.ThrowsAsync<LedgerRejectedException>(
+            () => _context.Grant.HandleAsync(LoanTestContext.GrantCommand(LoanTestContext.GrantDate), Ct));
+
+        Assert.Equal("entry.booking_date_in_closed_period", error.Code);
+        Assert.Empty(_context.Contracts.Contracts);
+        Assert.Empty(_context.Ledger.Calls);
+        Assert.Equal(0, _context.UnitOfWork.SaveChangesCalls);
+    }
+
     // The same request gets the same answer, even if the first one never reached the client.
     [Fact]
     public async Task Grant_SameKeyAfterRejection_ThrowsSameCodeWithoutPosting()

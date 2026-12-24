@@ -1,5 +1,6 @@
 using CoreBanking.Credit.Domain.Loans;
 using CoreBanking.Ledger.Contracts.Accounts;
+using CoreBanking.Ledger.Contracts.Periods;
 using CoreBanking.Ledger.Contracts.Postings;
 
 namespace CoreBanking.Credit.Application.Loans;
@@ -8,6 +9,8 @@ namespace CoreBanking.Credit.Application.Loans;
 // and the same request: the ledger replays it if it was already posted.
 public static class LoanPostings
 {
+    internal const string ClosedPeriod = "entry.booking_date_in_closed_period";
+
     // "O" is yyyy-MM-dd in any culture. The date is part of the key: a redated posting is a new operation for the ledger.
     public static string GrantKey(Guid contractId, DateOnly date) => $"loan-grant:{contractId}:{date:O}";
 
@@ -33,6 +36,17 @@ public static class LoanPostings
             new LedgerPostingLine(contract.CustomerAccountCode, LedgerPostingSide.Debit, installment.Amount),
             new LedgerPostingLine(LedgerAccountCodes.LoansReceivable, LedgerPostingSide.Credit, installment.Amount),
         ]);
+
+    // The ledger would refuse this date with the same code. Refused before anything is saved: once pending, a technical
+    // failure on the first call would leave the operation to the resender, which redates whatever finds its period
+    // closed, including a date that was closed from the start.
+    internal static async Task EnsurePeriodOpenAsync(IAccountingPeriodLookup periods, DateOnly date, CancellationToken ct)
+    {
+        if (await periods.IsClosedAsync(date, ct))
+        {
+            throw new LedgerRejectedException(ClosedPeriod, $"The period of {date:O} is closed.");
+        }
+    }
 
     internal static DateOnly PostingDate(Installment installment) => installment.PaymentPostingDate
         ?? throw new InvalidOperationException($"Installment {installment.Number} has no payment waiting for the ledger.");

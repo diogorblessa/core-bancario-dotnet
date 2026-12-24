@@ -17,8 +17,6 @@ public sealed partial class ResendPendingPostingsHandler(
     TimeProvider time,
     ILogger<ResendPendingPostingsHandler> logger)
 {
-    private const string ClosedPeriod = "entry.booking_date_in_closed_period";
-
     // Returns how many postings the ledger confirmed.
     public async Task<int> HandleAsync(CancellationToken ct)
     {
@@ -72,7 +70,7 @@ public sealed partial class ResendPendingPostingsHandler(
             {
                 await ledger.PostAsync(request(), key(), ct);
             }
-            catch (LedgerRejectedException ex) when (ex.Code == ClosedPeriod)
+            catch (LedgerRejectedException ex) when (ex.Code == LoanPostings.ClosedPeriod)
             {
                 // The period closed while this was pending. The old key was never posted (the ledger would have
                 // replayed it) and can no longer be. Saved before the call, so a lost response is resent with this date.

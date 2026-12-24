@@ -24,7 +24,7 @@ public static class DependencyInjection
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         services.AddScoped<ILoanLock, SqlLoanLock>();
 
-        // ILedgerPostingService, ICustomerLookup and TimeProvider come from the host.
+        // ILedgerPostingService, ICustomerLookup, IAccountingPeriodLookup and TimeProvider come from the host.
         services.AddScoped<GrantLoanHandler>();
         services.AddScoped<PayInstallmentHandler>();
         services.AddScoped<ResendPendingPostingsHandler>();
