@@ -26,14 +26,14 @@ RUN dotnet tool restore
 RUN dotnet ef migrations bundle     --project src/Modules/Ledger/CoreBanking.Ledger.Infrastructure     --startup-project src/Modules/Ledger/CoreBanking.Ledger.Infrastructure     --configuration Release     --output /bundle/ledger-migrator
 RUN dotnet ef migrations bundle     --project src/Modules/Credit/CoreBanking.Credit.Infrastructure     --startup-project src/Modules/Credit/CoreBanking.Credit.Infrastructure     --configuration Release     --output /bundle/credit-migrator
 
-FROM mcr.microsoft.com/dotnet/runtime:10.0.15@sha256:116e9caba2b281671b9157a5ca8d1171ec0868b5cd00272500ab13a6dc384a48 AS migrator
+FROM mcr.microsoft.com/dotnet/runtime:11.0.1@sha256:1799541dc189be2b0f17890bfa9900572769342657518de4d0fc2ceba36e76c1 AS migrator
 WORKDIR /app
 COPY --from=migrator-build /bundle/ledger-migrator .
 USER $APP_UID
 # Shell form so the connection string comes from the same variable the API reads.
 ENTRYPOINT ["/bin/sh", "-c", "exec ./ledger-migrator --connection \"$ConnectionStrings__Ledger\""]
 
-FROM mcr.microsoft.com/dotnet/runtime:10.0.15@sha256:116e9caba2b281671b9157a5ca8d1171ec0868b5cd00272500ab13a6dc384a48 AS credit-migrator
+FROM mcr.microsoft.com/dotnet/runtime:11.0.1@sha256:1799541dc189be2b0f17890bfa9900572769342657518de4d0fc2ceba36e76c1 AS credit-migrator
 WORKDIR /app
 COPY --from=migrator-build /bundle/credit-migrator .
 USER $APP_UID
