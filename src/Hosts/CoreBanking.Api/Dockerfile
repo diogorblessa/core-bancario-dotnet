@@ -39,7 +39,7 @@ COPY --from=migrator-build /bundle/credit-migrator .
 USER $APP_UID
 ENTRYPOINT ["/bin/sh", "-c", "exec ./credit-migrator --connection \"$ConnectionStrings__Credit\""]
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.15@sha256:446dbac5f41166b69462c29c109999b5bfc893993c4fe112cfe4a25e953272c5 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0.1@sha256:7307feb1b08419ff3d001b9f0280fbc090f5ec31f8de3caddac5b460e9e284a9 AS runtime
 WORKDIR /app
 COPY --from=build /app .
 USER $APP_UID
