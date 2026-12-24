@@ -9,6 +9,10 @@
   "defaultLocale": "pt-BR",
   "accessTokenLifespan": 300,
   "ssoSessionIdleTimeout": 1800,
+  "bruteForceProtected": true,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
   "roles": {
     "realm": [
       {

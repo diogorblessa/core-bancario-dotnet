@@ -103,6 +103,7 @@ O [Keycloak](https://www.keycloak.org/) é o servidor de identidade (OpenID Conn
 - **As senhas e os segredos são fictícios e públicos.** Só valem neste compose, com as portas no `127.0.0.1`. Todos estão no [`.env.example`](.env.example), inclusive o do console de administração (`http://localhost:8180/admin`, usuário `admin`).
 - **O realm só é importado quando ainda não existe.** Uma mudança no arquivo do realm, nos segredos ou nas senhas pede `docker compose down -v`, que apaga também os dados do ledger e da conciliação.
 - O access token vale 5 minutos, e a sessão ociosa, 30. Os papéis vêm no claim `roles`.
+- Cinco senhas erradas seguidas bloqueiam o usuário por 1 minuto. A espera cresce se os erros continuarem, até 15 minutos.
 - O emissor (`iss`) é sempre `http://localhost:8180/realms/core-banking`, inclusive para os containers, que pedem o token em `http://keycloak:8080`. O CI pede um token pelos dois endereços e confere `iss`, `aud`, `azp` e `roles`.
 
 Um token de máquina:
