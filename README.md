@@ -277,7 +277,7 @@ Também vão para a DLQ, sem retry, os eventos recusados por regra de negócio: 
 | 422 | `period.already_closed`, `period.out_of_order`, `period.not_ended` | Fechamento repetido, fora de ordem ou de um mês que não terminou |
 | 422 | `balance.as_of_in_future` | Saldo pedido para uma data futura |
 | 422 | `loan.invalid_amount` | Principal ou parcela zero, negativo, com mais de 2 casas ou acima do limite |
-| 422 | `loan.invalid_schedule`, `loan.schedule_mismatch` | Sem parcelas, vencimentos fora de ordem ou não posteriores à concessão, ou parcelas que não somam o principal |
+| 422 | `loan.invalid_schedule`, `loan.schedule_mismatch` | Sem parcelas ou com mais de 420, vencimentos fora de ordem ou não posteriores à concessão, ou parcelas que não somam o principal |
 | 422 | `loan.not_active`, `loan.installment_already_paid` | Pagamento de contrato pendente, recusado ou quitado, ou de parcela já paga com outro valor |
 | 422 | `loan.installment_out_of_order`, `loan.partial_payment_not_supported` | Parcela que não é a próxima em aberto, ou valor diferente do da parcela |
 | 422 | `loan.payment_pending`, `loan.payment_before_grant` | Outra parcela esperando o ledger, ou data de pagamento anterior à concessão |

@@ -5,6 +5,10 @@ public sealed class LoanContract
     // Largest amount a decimal(19,2) column stores, the same limit as the ledger's.
     public const decimal MaxAmount = 99_999_999_999_999_999.99m;
 
+    // 35 years of monthly installments. Without a limit, one request with hundreds of thousands of installments
+    // fills the API's memory and the database.
+    public const int MaxInstallments = 420;
+
     private readonly List<Installment> _installments = [];
 
     public Guid Id { get; private set; }
@@ -58,6 +62,12 @@ public sealed class LoanContract
         if (schedule.Count == 0)
         {
             throw new CreditException("loan.invalid_schedule", "A loan needs at least one installment.");
+        }
+
+        if (schedule.Count > MaxInstallments)
+        {
+            throw new CreditException(
+                "loan.invalid_schedule", $"A loan has at most {MaxInstallments} installments.");
         }
 
         var previousDate = grantDate;
