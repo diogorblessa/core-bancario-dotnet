@@ -489,6 +489,7 @@ $RECYCLE.BIN/
 # Arquivos locais do desenvolvedor (não versionados)
 docs/specs/
 docs/plans/
+docs/design_de_frontend_com_claude_code.md
 CLAUDE.md
 COMMIT_GUIDELINES.md
 
