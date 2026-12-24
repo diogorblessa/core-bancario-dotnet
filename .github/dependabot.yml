@@ -1,0 +1,39 @@
+# Weekly update PRs for every pinned dependency. Images keep the tag next to the digest, so Dependabot moves both.
+# The image strings in the test fixtures (C#) are not read by Dependabot: update them together with the compose.
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+
+  - package-ecosystem: docker
+    directories:
+      - /db
+      - /src/Hosts/CoreBanking.Api
+      - /src/Hosts/CoreBanking.Reconciliation.Service
+      - /src/Hosts/CoreBanking.RegulatoryReporting.Worker
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope

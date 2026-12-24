@@ -88,7 +88,9 @@ Cada database tem dois logins: o do migrator, que altera o schema, e o da aplica
 Uma tag de imagem (`2025-latest`, `10.0`) ou de Action (`@v4`) pode passar a apontar para outro conteúdo sem nenhuma mudança no repositório. Por isso toda imagem do compose e dos Dockerfiles leva o digest ao lado da tag (`tag@sha256:...`), e toda Action leva o SHA do commit, com a versão num comentário (`actions/checkout@<sha> # v4.4.0`).
 
 - O [`scripts/check-pinned.sh`](scripts/check-pinned.sh) roda no CI e falha se alguma referência não estiver fixada.
-- As fixtures de teste (Testcontainers) usam as mesmas imagens do compose. O script confere que cada imagem das fixtures, e a do `db/Dockerfile`, é igual à do compose.
+- O [Dependabot](.github/dependabot.yml) abre toda semana PRs que atualizam a tag e o digest juntos, para os pacotes NuGet, as imagens dos Dockerfiles e do compose e as Actions.
+- A exceção é a CU do SQL Server. O Dependabot lê `-CU11-GDR1-ubuntu-24.04` como sufixo e não compara CUs, então só atualiza o digest se a Microsoft republicar a mesma tag. A troca de CU é manual, no `docker-compose.yml`, no `db/Dockerfile` e nas fixtures, no mesmo PR.
+- As fixtures de teste (Testcontainers) usam as mesmas imagens do compose. O Dependabot não lê C#, então quem aceita um PR que muda uma imagem do compose atualiza a fixture no mesmo PR. O script confere que cada imagem das fixtures, e a do `db/Dockerfile`, é igual à do compose.
 
 Testes:
 
