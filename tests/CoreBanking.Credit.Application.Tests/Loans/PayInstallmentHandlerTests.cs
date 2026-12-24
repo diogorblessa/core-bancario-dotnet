@@ -64,6 +64,20 @@ public sealed class PayInstallmentHandlerTests
         Assert.Equal(0, _context.UnitOfWork.SaveChangesCalls);
     }
 
+    // An installment already paid, now with another amount and a closed date: the domain's error comes first.
+    [Fact]
+    public async Task Payment_DateInClosedPeriodOnPaidInstallment_ThrowsAlreadyPaid()
+    {
+        var contract = _context.AddActive();
+        await _context.Pay.HandleAsync(new PayInstallmentCommand(contract.Id, 1, 100.10m, PaymentDate), Ct);
+        _context.Periods.ClosedThrough = new DateOnly(2026, 4, 30);
+
+        var error = await Assert.ThrowsAsync<CreditException>(
+            () => _context.Pay.HandleAsync(new PayInstallmentCommand(contract.Id, 1, 50.00m, PaymentDate), Ct));
+
+        Assert.Equal("loan.installment_already_paid", error.Code);
+    }
+
     [Fact]
     public async Task Payment_InsufficientBalance_IsRejectedAndInstallmentReopens()
     {

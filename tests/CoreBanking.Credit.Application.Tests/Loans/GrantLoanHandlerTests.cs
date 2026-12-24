@@ -81,6 +81,18 @@ public sealed class GrantLoanHandlerTests
         Assert.Equal(0, _context.UnitOfWork.SaveChangesCalls);
     }
 
+    // The domain's own errors come first, as when only the ledger checked the period.
+    [Fact]
+    public async Task Grant_DateInClosedPeriodAndScheduleMismatch_ThrowsScheduleMismatch()
+    {
+        _context.Periods.ClosedThrough = new DateOnly(2026, 3, 31);
+        var command = LoanTestContext.GrantCommand(LoanTestContext.GrantDate) with { Principal = 999.99m };
+
+        var error = await Assert.ThrowsAsync<CreditException>(() => _context.Grant.HandleAsync(command, Ct));
+
+        Assert.Equal("loan.schedule_mismatch", error.Code);
+    }
+
     // The same request gets the same answer, even if the first one never reached the client.
     [Fact]
     public async Task Grant_SameKeyAfterRejection_ThrowsSameCodeWithoutPosting()

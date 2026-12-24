@@ -33,8 +33,19 @@ public sealed partial class PayInstallmentHandler(
         }
 
         var paymentDate = command.PaymentDate ?? CreditClock.Today(time);
-        await LoanPostings.EnsurePeriodOpenAsync(periods, paymentDate, ct);
         var installment = contract.StartPayment(command.Number, command.Amount, paymentDate);
+
+        // After the domain's own checks, so their errors come first. Nothing is saved: the payment is undone in memory.
+        try
+        {
+            await LoanPostings.EnsurePeriodOpenAsync(periods, paymentDate, ct);
+        }
+        catch (LedgerRejectedException)
+        {
+            contract.CancelPayment(installment.Number);
+            throw;
+        }
+
         await unitOfWork.SaveChangesAsync(ct);
 
         var key = LoanPostings.PaymentKey(contract.Id, installment.Number, paymentDate);

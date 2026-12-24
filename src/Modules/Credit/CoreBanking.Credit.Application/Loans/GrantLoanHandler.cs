@@ -43,17 +43,17 @@ public sealed partial class GrantLoanHandler(
         var customer = (await customers.GetAsync([command.CustomerId], ct)).SingleOrDefault()
             ?? throw new NotFoundException("Customer", command.CustomerId);
 
-        var grantDate = command.GrantDate ?? CreditClock.Today(time);
-        await LoanPostings.EnsurePeriodOpenAsync(periods, grantDate, ct);
-
         var contract = LoanContract.Create(
             customer.Id,
             customer.AccountCode,
             command.Principal,
-            grantDate,
+            command.GrantDate ?? CreditClock.Today(time),
             command.Installments,
             command.IdempotencyKey,
             command.RequestHash);
+
+        // After the domain's own checks, so their errors come first, as when only the ledger checked the period.
+        await LoanPostings.EnsurePeriodOpenAsync(periods, contract.GrantPostingDate, ct);
 
         // Taken before the contract is visible to the resender.
         await using var contractLock = await locks.AcquireAsync(LoanPostings.ContractLock(contract.Id), ct);
