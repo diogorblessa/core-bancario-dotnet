@@ -495,3 +495,16 @@ COMMIT_GUIDELINES.md
 
 # Variáveis de ambiente locais
 .env
+
+# Arquivos das ferramentas de design do frontend (locais; versionados só DESIGN.md, PRODUCT.md e os testes)
+.agents/
+.claude/
+.impeccable/
+.playwright/
+.playwright-cli/
+skills-lock.json
+
+# Testes de tela (Playwright)
+frontend/e2e/.auth/
+frontend/playwright-report/
+frontend/test-results/

@@ -221,6 +221,24 @@ services:
       db-init:
         condition: service_completed_successfully
 
+  # The web application: static files served by nginx. The browser, not this container, calls Keycloak and the APIs, so
+  # the addresses are the published ones. No depends_on: without them, the page opens and says the login failed.
+  frontend:
+    build: ./frontend
+    environment:
+      OIDC_AUTHORITY: http://localhost:8180/realms/core-banking
+      OIDC_CLIENT_ID: core-banking-web
+      LEDGER_API_URL: http://localhost:8080
+      RECONCILIATION_API_URL: http://localhost:8082
+    # The same origin as PUBLIC_WEB_ORIGIN in the keycloak service, or the login refuses the redirect.
+    ports:
+      - "127.0.0.1:3000:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/config.json"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   # AWS emulator (S3) for the regulatory reports. "persistent" writes every change to the volume; the default,
   # "memory", loses the objects on restart. The image has its own healthcheck.
   floci:

@@ -93,3 +93,73 @@ jobs:
       - name: Compose logs
         if: failure()
         run: docker compose logs
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      # Regenerates the types from openapi/. A difference means the API changed and the new types were not committed.
+      - name: Check generated API types
+        run: npm run check:api
+
+      - name: Build
+        run: npm run build
+
+  # The browser against the real system, Keycloak included, in the isolated compose.
+  e2e:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.e2e.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Start the isolated compose
+        run: docker compose up -d --build --wait
+
+      - name: Browser tests
+        working-directory: frontend
+        env:
+          E2E_ISOLATED: "1"
+        run: npm run e2e
+
+      # Screenshots and traces of what failed. The only passwords in them are the public ones of docker-compose.yml.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright-report
+          path: frontend/playwright-report
+          if-no-files-found: ignore
+
+      - name: Compose logs
+        if: failure()
+        run: docker compose logs

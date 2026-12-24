@@ -1,0 +1,6 @@
+{
+  "authority": "http://localhost:8180/realms/core-banking",
+  "clientId": "core-banking-web",
+  "ledgerApiUrl": "http://localhost:8080",
+  "reconciliationApiUrl": "http://localhost:8082"
+}

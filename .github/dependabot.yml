@@ -31,9 +31,24 @@ updates:
           - "Microsoft.Extensions.*"
           - "dotnet-ef"
 
+  # Minor and patch updates of the frontend arrive in one PR; each major comes alone, because it may need code changes.
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      frontend:
+        update-types:
+          - minor
+          - patch
+
   - package-ecosystem: docker
     directories:
       - /db
+      - /frontend
       - /keycloak
       - /src/Hosts/CoreBanking.Api
       - /src/Hosts/CoreBanking.Reconciliation.Service
