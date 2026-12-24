@@ -13,6 +13,13 @@ x-reconciliation-service-connection: &reconciliation-service-connection "Server=
 # percent-encoding.
 x-rabbitmq-connection: &rabbitmq-connection "amqp://${RABBITMQ_USER:-corebanking}:${RABBITMQ_PASSWORD:-CoreBanking_Dev_2026}@rabbitmq:5672/"
 
+# Both APIs accept only tokens with this issuer. They download its keys through the compose network, where Keycloak has
+# another address and no TLS. Each one's audience is in its appsettings.json.
+x-auth: &auth
+  Auth__Authority: http://localhost:8180/realms/core-banking
+  Auth__MetadataAddress: http://keycloak:8080/realms/core-banking/.well-known/openid-configuration
+  Auth__RequireHttpsMetadata: "false"
+
 services:
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901
@@ -105,6 +112,8 @@ services:
       dockerfile: src/Hosts/CoreBanking.Api/Dockerfile
       target: runtime
     environment:
+      # No depends_on for keycloak: the API starts without it and downloads the keys on the first token.
+      <<: *auth
       ConnectionStrings__Ledger: *ledger-api-connection
       ConnectionStrings__Credit: *ledger-api-connection
       # No depends_on for rabbitmq: the API starts without the broker and the relay retries every second.
@@ -156,6 +165,7 @@ services:
       dockerfile: src/Hosts/CoreBanking.Reconciliation.Service/Dockerfile
       target: runtime
     environment:
+      <<: *auth
       ConnectionStrings__Reconciliation: *reconciliation-service-connection
       # No depends_on for rabbitmq either: the consumer retries the connection every 5 seconds.
       ConnectionStrings__RabbitMq: *rabbitmq-connection
@@ -247,6 +257,9 @@ services:
       dockerfile: src/Hosts/CoreBanking.RegulatoryReporting.Worker/Dockerfile
     environment:
       CoreBankingApi__BaseUrl: http://api:8080
+      # The same secret the realm is imported with (keycloak service).
+      Auth__TokenEndpoint: http://keycloak:8080/realms/core-banking/protocol/openid-connect/token
+      Auth__ClientSecret: ${REGULATORY_REPORTING_WORKER_CLIENT_SECRET:-reporting-dev-secret-2026}
       S3__ServiceUrl: http://floci:4566
       S3__ForcePathStyle: "true"
       AWS_ACCESS_KEY_ID: test
@@ -254,6 +267,8 @@ services:
       AWS_REGION: us-east-1
     depends_on:
       api:
+        condition: service_healthy
+      keycloak:
         condition: service_healthy
       floci-init:
         condition: service_completed_successfully

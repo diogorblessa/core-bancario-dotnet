@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 
 using CoreBanking.Reconciliation.Service;
+using CoreBanking.Testing.Auth;
 
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -51,6 +52,19 @@ public sealed class OpenApiDocumentTests
         var schemas = await GetSchemasAsync();
 
         Assert.Equal("string", schemas["ProblemDetails"]!["properties"]!["code"]!["type"]!.GetValue<string>());
+    }
+
+    // The page loads before the login, and it reads the document to know how to log in.
+    [Theory]
+    [InlineData("/openapi/v1.json")]
+    [InlineData("/swagger/index.html")]
+    public async Task OpenApi_WhenEnabled_AnswersWithoutToken(string path)
+    {
+        await using var service = CreateFactory(openApiEnabled: true);
+
+        var response = await service.CreateClient().WithoutToken().GetAsync(path, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Theory]

@@ -3,6 +3,7 @@ using CoreBanking.Credit.Infrastructure;
 using CoreBanking.Credit.Infrastructure.Persistence;
 using CoreBanking.Ledger.Infrastructure;
 using CoreBanking.Ledger.Infrastructure.Persistence;
+using CoreBanking.Testing.Auth;
 using CoreBanking.Testing.Database;
 
 using Microsoft.AspNetCore.Hosting;
@@ -63,6 +64,7 @@ public sealed class ReportApiFactory(string connectionString) : WebApplicationFa
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder) =>
         builder
+            .UseTestJwtBearer()
             .UseSetting("ConnectionStrings:Ledger", connectionString)
             .UseSetting("ConnectionStrings:Credit", connectionString)
             .ConfigureTestServices(services =>
@@ -72,6 +74,13 @@ public sealed class ReportApiFactory(string connectionString) : WebApplicationFa
                     services.Remove(descriptor);
                 }
             });
+
+    // Every client starts with a token that has the four roles, so tests that are not about permissions need not set one.
+    protected override void ConfigureClient(HttpClient client)
+    {
+        base.ConfigureClient(client);
+        client.WithToken(TestTokens.Create(TestTokens.LedgerAudience, TestTokens.AllRoles));
+    }
 
     private static bool IsCoreBankingHostedService(ServiceDescriptor descriptor) =>
         descriptor.ServiceType == typeof(IHostedService)

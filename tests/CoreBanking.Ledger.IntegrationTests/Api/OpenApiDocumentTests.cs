@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.Json.Nodes;
 
+using CoreBanking.Testing.Auth;
+
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 
@@ -121,12 +123,41 @@ public sealed class OpenApiDocumentTests
         Assert.Equal("string", Schema(document, "ProblemDetails")["properties"]!["code"]!["type"]!.GetValue<string>());
     }
 
+    // The Swagger UI logs in with it, and the document says that every route needs a token.
     [Fact]
-    public async Task SwaggerUi_WhenEnabled_Answers()
+    public async Task Document_DescribesLoginWithAuthorizationCode()
+    {
+        var document = await GetDocumentAsync();
+
+        var flow = document["components"]!["securitySchemes"]!["oauth2"]!["flows"]!["authorizationCode"]!;
+
+        Assert.Equal($"{TestTokens.Issuer}/protocol/openid-connect/auth", flow["authorizationUrl"]!.GetValue<string>());
+        Assert.Equal($"{TestTokens.Issuer}/protocol/openid-connect/token", flow["tokenUrl"]!.GetValue<string>());
+        Assert.NotNull(Assert.Single(document["security"]!.AsArray())!["oauth2"]);
+    }
+
+    [Fact]
+    public async Task Document_EveryOperationDeclares401And403()
+    {
+        var document = await GetDocumentAsync();
+
+        var operations = document["paths"]!.AsObject().SelectMany(path => path.Value!.AsObject()).ToList();
+
+        Assert.NotEmpty(operations);
+        Assert.All(operations, operation => Assert.All(["401", "403"], status => Assert.Equal(
+            "#/components/schemas/ProblemDetails",
+            SchemaReference(operation.Value!["responses"]![status], "application/problem+json"))));
+    }
+
+    // The page loads before the login, and it reads the document to know how to log in.
+    [Theory]
+    [InlineData("/openapi/v1.json")]
+    [InlineData("/swagger/index.html")]
+    public async Task OpenApi_WhenEnabled_AnswersWithoutToken(string path)
     {
         await using var factory = CreateFactory(openApiEnabled: true);
 
-        var response = await factory.CreateClient().GetAsync("/swagger/index.html", TestContext.Current.CancellationToken);
+        var response = await factory.CreateClient().WithoutToken().GetAsync(path, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }

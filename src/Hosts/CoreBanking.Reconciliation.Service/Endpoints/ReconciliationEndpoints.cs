@@ -1,5 +1,6 @@
 using System.Text;
 
+using CoreBanking.Hosting.Auth;
 using CoreBanking.Reconciliation.Application.Reconciliations;
 using CoreBanking.Reconciliation.Application.Statements;
 using CoreBanking.Reconciliation.Infrastructure.Persistence;
@@ -24,6 +25,7 @@ public static class ReconciliationEndpoints
         // No Idempotency-Key: sending the same date again replaces its statement, so a retry is already harmless.
         // No antiforgery: it protects forms posted by a browser with a session cookie, and this API has neither.
         app.MapPost("/statements", UploadStatementAsync)
+            .RequireAuthorization(CoreBankingPolicies.Write)
             .WithMetadata(new RequestSizeLimitAttribute(MaxStatementSize))
             .DisableAntiforgery()
             .ProducesProblem(StatusCodes.Status400BadRequest)

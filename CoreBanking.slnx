@@ -24,8 +24,13 @@
     <Project Path="src/Modules/Reconciliation/CoreBanking.Reconciliation.Domain/CoreBanking.Reconciliation.Domain.csproj" />
     <Project Path="src/Modules/Reconciliation/CoreBanking.Reconciliation.Infrastructure/CoreBanking.Reconciliation.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/Shared/">
+    <Project Path="src/Shared/CoreBanking.Auth.Client/CoreBanking.Auth.Client.csproj" />
+    <Project Path="src/Shared/CoreBanking.Hosting/CoreBanking.Hosting.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/CoreBanking.ArchitectureTests/CoreBanking.ArchitectureTests.csproj" />
+    <Project Path="tests/CoreBanking.Auth.Client.Tests/CoreBanking.Auth.Client.Tests.csproj" />
     <Project Path="tests/CoreBanking.Credit.Application.Tests/CoreBanking.Credit.Application.Tests.csproj" />
     <Project Path="tests/CoreBanking.Credit.Domain.Tests/CoreBanking.Credit.Domain.Tests.csproj" />
     <Project Path="tests/CoreBanking.Credit.IntegrationTests/CoreBanking.Credit.IntegrationTests.csproj" />

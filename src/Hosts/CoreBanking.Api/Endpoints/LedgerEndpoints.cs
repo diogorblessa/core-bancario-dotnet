@@ -1,6 +1,7 @@
 using CoreBanking.Api.ErrorHandling;
 using CoreBanking.Api.Idempotency;
 using CoreBanking.Api.Requests;
+using CoreBanking.Hosting.Auth;
 using CoreBanking.Ledger.Application.Abstractions;
 using CoreBanking.Ledger.Application.Accounts;
 using CoreBanking.Ledger.Application.Customers;
@@ -29,6 +30,7 @@ public static class LedgerEndpoints
         // Every write can answer 400 (key or body), 409 (conflict) and 422 (rule). IdempotentResponse hides the type of
         // the body from the OpenAPI generator, so each route declares it.
         var writes = app.MapGroup(string.Empty)
+            .RequireAuthorization(CoreBankingPolicies.Write)
             .RequireIdempotencyKey()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict)
@@ -55,8 +57,16 @@ public static class LedgerEndpoints
         writes.MapPost("/accounts/{id:guid}/close", CloseAccountAsync)
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound);
-        writes.MapPost("/periods/{period}/close", ClosePeriodAsync)
-            .Produces<AccountingPeriodView>(StatusCodes.Status200OK);
+
+        // Not in the group above: policies add up, and the close would need both roles.
+        app.MapGroup(string.Empty)
+            .RequireAuthorization(CoreBankingPolicies.ClosePeriod)
+            .RequireIdempotencyKey()
+            .MapPost("/periods/{period}/close", ClosePeriodAsync)
+            .Produces<AccountingPeriodView>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         app.MapGet("/periods/{period}", GetPeriodAsync)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);

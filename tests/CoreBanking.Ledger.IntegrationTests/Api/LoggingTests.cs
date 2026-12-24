@@ -2,9 +2,11 @@ using System.Net.Http.Json;
 
 using CoreBanking.Ledger.Application.Postings;
 using CoreBanking.Ledger.IntegrationTests.Infrastructure;
+using CoreBanking.Testing.Auth;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
+using Microsoft.IdentityModel.Tokens;
 
 namespace CoreBanking.Ledger.IntegrationTests.Api;
 
@@ -49,6 +51,38 @@ public sealed class LoggingTests(SqlServerFixture fixture)
         Assert.Equal("account.insufficient_balance", Value(rejectionLog, "ErrorCode"));
         Assert.Equal("422", Value(rejectionLog, "StatusCode"));
         Assert.NotNull(ScopeValue(rejectionLog, "RequestId"));
+    }
+
+    // Who booked it: the person (sub) and the application the person or the machine used (azp).
+    [Fact]
+    public async Task Deposit_LogsUserAndClientInScope()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var customer = await _client.CreateCustomerAsync(ct);
+        var client = fixture.CreateApiClient().WithToken(
+            TestTokens.Create(TestTokens.LedgerAudience, ["operator"], subject: "user-42", clientId: "client-42"));
+
+        var posted = await client.DepositAsync(customer.AccountId, 10m, ct);
+
+        var entryLog = Assert.Single(Records(), r => Value(r, "JournalEntryId") == posted.JournalEntryId.ToString());
+        Assert.Equal("user-42", ScopeValue(entryLog, "UserId"));
+        Assert.Equal("client-42", ScopeValue(entryLog, "ClientId"));
+    }
+
+    // The client gets a 401 and at most a short reason in WWW-Authenticate. The full error (an expired token, or the
+    // issuer's keys out of reach) is in the log.
+    [Fact]
+    public async Task Get_WithRefusedToken_LogsReason()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = fixture.CreateApiClient().WithToken(
+            TestTokens.Create(TestTokens.LedgerAudience, TestTokens.AllRoles, lifetime: TimeSpan.FromMinutes(-10)));
+
+        var response = await client.GetAsync("/periods/2998-07", ct);
+
+        await response.AssertProblemAsync(401, "auth.unauthenticated", ct);
+        Assert.Contains(Records(), r =>
+            r.Exception is SecurityTokenExpiredException && ScopeValue(r, "RequestPath") == "/periods/2998-07");
     }
 
     private IReadOnlyList<FakeLogRecord> Records() => fixture.ApiServices.GetFakeLogCollector().GetSnapshot();

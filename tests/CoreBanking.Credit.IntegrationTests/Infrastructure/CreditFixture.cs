@@ -6,6 +6,7 @@ using CoreBanking.Ledger.Infrastructure;
 using CoreBanking.Ledger.Infrastructure.Persistence;
 using CoreBanking.Ledger.IntegrationTests.Api;
 using CoreBanking.Ledger.IntegrationTests.Infrastructure;
+using CoreBanking.Testing.Auth;
 using CoreBanking.Testing.Database;
 
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -86,6 +87,10 @@ public sealed class CreditFixture : IAsyncLifetime
     public HttpClient CreateApiClient() => Api.CreateDefaultClient(new IdempotencyKeyHandler());
 
     public HttpClient CreateApiClientWithoutKeys() => Api.CreateClient();
+
+    // Only these roles, instead of all four.
+    public HttpClient CreateApiClientAs(params string[] roles) =>
+        CreateApiClient().WithToken(TestTokens.Create(TestTokens.LedgerAudience, roles));
 
     // Another instance of the API, on the same database, where every credit call to the ledger fails with a timeout.
     public HttpClient CreateApiClientWithLedgerUnavailable() =>

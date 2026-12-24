@@ -2,6 +2,7 @@ using CoreBanking.Api.Idempotency;
 using CoreBanking.Api.Requests;
 using CoreBanking.Credit.Application.Loans;
 using CoreBanking.Credit.Domain.Loans;
+using CoreBanking.Hosting.Auth;
 
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -17,6 +18,7 @@ public static class CreditEndpoints
     {
         // Both writes read a body and look up a customer or a contract, so they share every error.
         var writes = app.MapGroup("/loans")
+            .RequireAuthorization(CoreBankingPolicies.Write)
             .RequireIdempotencyKey()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -26,6 +28,7 @@ public static class CreditEndpoints
         writes.MapPost(string.Empty, GrantAsync);
         writes.MapPost("/{id:guid}/payments", PayAsync);
         app.MapGet("/loans", GetLoansAsync)
+            .RequireAuthorization(CoreBankingPolicies.ReadCustomerDocuments)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 

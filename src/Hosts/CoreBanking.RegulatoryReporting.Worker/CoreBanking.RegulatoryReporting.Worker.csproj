@@ -11,6 +11,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\Shared\CoreBanking.Auth.Client\CoreBanking.Auth.Client.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <EmbeddedResource Include="Schemas\credit-position-v1.xsd" LogicalName="credit-position-v1.xsd" />
   </ItemGroup>
 

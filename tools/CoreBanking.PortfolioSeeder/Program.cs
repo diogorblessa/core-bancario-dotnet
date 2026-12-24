@@ -1,12 +1,14 @@
 using System.Globalization;
 using System.Text.Json;
 
+using CoreBanking.Auth.Client;
 using CoreBanking.PortfolioSeeder;
 
-// Usage: [--base-url http://localhost:8080] [--seed 2026]
+// Usage: --client-secret secret [--base-url http://localhost:8080] [--seed 2026] [--token-url url] [--client-id id]
+// The secret can also come from the variable COREBANKING_CLIENT_SECRET. The client needs the roles operator and supervisor.
 // Fills an empty ledger with a fictitious credit portfolio, only through the API. Exit codes: 0 done, 1 bad
 // arguments or API error. Running it again in the same month only replays: every write has a fixed key.
-string[] knownOptions = ["base-url", "seed"];
+string[] knownOptions = ["base-url", "seed", "token-url", "client-id", "client-secret"];
 
 var options = new Dictionary<string, string>(StringComparer.Ordinal);
 for (var i = 0; i < args.Length; i += 2)
@@ -35,12 +37,37 @@ if (!int.TryParse(options.GetValueOrDefault("seed", "2026"), NumberStyles.None, 
     return Fail("--seed must be a whole number, 0 or more.");
 }
 
+var tokenUrl = options.GetValueOrDefault("token-url", "http://localhost:8180/realms/core-banking/protocol/openid-connect/token");
+if (!Uri.TryCreate(tokenUrl, UriKind.Absolute, out var tokenUri) || tokenUri.Scheme is not ("http" or "https"))
+{
+    return Fail($"--token-url must be an http or https URL: {tokenUrl}");
+}
+
+// The variable keeps the secret out of the shell history.
+var clientSecret = options.GetValueOrDefault("client-secret") ?? Environment.GetEnvironmentVariable("COREBANKING_CLIENT_SECRET");
+if (string.IsNullOrWhiteSpace(clientSecret))
+{
+    return Fail("--client-secret or the variable COREBANKING_CLIENT_SECRET is required.");
+}
+
+var credentials = new ClientCredentialsOptions
+{
+    TokenEndpoint = tokenUri,
+    ClientId = options.GetValueOrDefault("client-id", "core-banking-operations"),
+    ClientSecret = clientSecret,
+};
+
 // The ledger's day is the day in Sao Paulo, as in LedgerClock.
 var saoPaulo = TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo");
 var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, saoPaulo).DateTime);
 
 var plan = PortfolioPlan.Build(seed, today);
-using var http = new HttpClient { BaseAddress = baseUri };
+using var tokenClient = new HttpClient();
+using var http = new HttpClient(
+    new ClientCredentialsHandler(credentials, tokenClient, TimeProvider.System) { InnerHandler = new HttpClientHandler() })
+{
+    BaseAddress = baseUri,
+};
 var api = new SeederApiClient(http);
 var ct = CancellationToken.None;
 

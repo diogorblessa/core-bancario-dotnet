@@ -4,6 +4,12 @@
 # e envie as requisições na ordem, de cima para baixo: as seguintes usam os ids
 # devolvidos pelas anteriores.
 #
+# As rotas pedem um token do Keycloak. As duas primeiras requisições pegam um para cada
+# cliente de máquina, e as outras o usam no header Authorization. O token vale 5 minutos:
+# se uma requisição responder 401, reenvie a do token.
+#   operações: papéis operator (escritas) e supervisor (fechamento), e as leituras
+#   worker do relatório: papel reporting, o único que lê o GET /loans (CPF completo)
+#
 # Toda escrita leva um Idempotency-Key fixo. Reenviar uma escrita sem mudar nada
 # devolve a resposta gravada, com o header `Idempotent-Replayed: true`, e não lança
 # de novo. Por isso o arquivo inteiro pode ser executado mais de uma vez. Mudar o
@@ -14,6 +20,7 @@
 # novo (`docker compose down -v` apaga o volume).
 
 @baseUrl = http://localhost:8080
+@tokenUrl = http://localhost:8180/realms/core-banking/protocol/openid-connect/token
 
 # Só para a última seção (roteiro do relatório regulatório): o journalEntryId da
 # concessão a estornar, copiado da consulta às partidas da 1.6.1 nessa seção.
@@ -22,12 +29,39 @@
 ### Prontidão: a API responde e alcança o banco
 GET {{baseUrl}}/health/ready
 
+### Token do cliente de operações
+# @name opsToken
+POST {{tokenUrl}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&client_id=core-banking-operations&client_secret=operations-dev-secret-2026
+
+### Token do worker do relatório
+# @name reportingToken
+POST {{tokenUrl}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&client_id=regulatory-reporting-worker&client_secret=reporting-dev-secret-2026
+
+### Erro: sem token → 401 auth.unauthenticated
+GET {{baseUrl}}/periods/2026-01
+
+### Erro: o worker não grava → 403 auth.forbidden
+POST {{baseUrl}}/deposits
+Authorization: Bearer {{reportingToken.response.body.$.access_token}}
+Content-Type: application/json
+Idempotency-Key: exemplo-deposito-worker
+
+{}
+
 ### Período 2026-01: o primeiro do calendário, ainda aberto
 GET {{baseUrl}}/periods/2026-01
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 
 ### Cadastra a Ana. A resposta traz o id da conta de depósito aberta para ela.
 # @name ana
 POST {{baseUrl}}/customers
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 Idempotency-Key: exemplo-cadastro-ana
 
@@ -39,6 +73,7 @@ Idempotency-Key: exemplo-cadastro-ana
 ### Cadastra o Bruno
 # @name bruno
 POST {{baseUrl}}/customers
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 Idempotency-Key: exemplo-cadastro-bruno
 
@@ -49,6 +84,7 @@ Idempotency-Key: exemplo-cadastro-bruno
 
 ### Depósito de 1.000,00 para a Ana, com data contábil retroativa (período aberto)
 POST {{baseUrl}}/deposits
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 Idempotency-Key: exemplo-deposito-ana
 
@@ -62,6 +98,7 @@ Idempotency-Key: exemplo-deposito-ana
 
 ### O mesmo depósito reenviado: replay da resposta anterior, sem lançar de novo
 POST {{baseUrl}}/deposits
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 Idempotency-Key: exemplo-deposito-ana
 
@@ -76,6 +113,7 @@ Idempotency-Key: exemplo-deposito-ana
 ### Transfere 250,00 da Ana para o Bruno. Sem bookingDate, a data contábil é hoje.
 # @name transferencia
 POST {{baseUrl}}/transfers
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 Idempotency-Key: exemplo-transferencia-ana-bruno
 
@@ -88,30 +126,38 @@ Idempotency-Key: exemplo-transferencia-ana-bruno
 
 ### Saldo da Ana hoje: 750,00
 GET {{baseUrl}}/accounts/{{ana.response.body.$.accountId}}/balance
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 
 ### Saldo da Ana em 2026-11-30: 1.000,00 (a transferência de hoje ainda não conta)
 GET {{baseUrl}}/accounts/{{ana.response.body.$.accountId}}/balance?asOf=2026-11-30
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 
 ### Extrato da Ana: depósito e transferência, cada um com o seu lançamento
 GET {{baseUrl}}/accounts/{{ana.response.body.$.accountId}}/entries?page=1&pageSize=20
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 
 ### Estorna a transferência: um lançamento novo, com débitos e créditos invertidos
 POST {{baseUrl}}/journal-entries/{{transferencia.response.body.$.journalEntryId}}/reversal
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Idempotency-Key: exemplo-estorno-transferencia
 
 ### Saldo da conta interna de empréstimos a receber: 0,00 (ainda não há empréstimos)
 GET {{baseUrl}}/accounts/by-code/1.6.1/balance
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 
 ### Saldo do Bruno depois do estorno: 0,00
 GET {{baseUrl}}/accounts/{{bruno.response.body.$.accountId}}/balance
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 
 ### Erro: estornar de novo, com outra chave → 422 entry.already_reversed
 POST {{baseUrl}}/journal-entries/{{transferencia.response.body.$.journalEntryId}}/reversal
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Idempotency-Key: exemplo-estorno-repetido
 
 ### Depósito de 80,00 para o Bruno em 2026-11-10, lançado por engano
 # @name depositoErrado
 POST {{baseUrl}}/deposits
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 Idempotency-Key: exemplo-deposito-bruno-errado
 
@@ -126,6 +172,7 @@ Idempotency-Key: exemplo-deposito-bruno-errado
 ### Estorna o depósito com data contábil 2026-11-12: o período precisa estar aberto
 # e a data não pode ser anterior à do depósito (422 entry.reversal_before_original)
 POST {{baseUrl}}/journal-entries/{{depositoErrado.response.body.$.journalEntryId}}/reversal
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 Idempotency-Key: exemplo-estorno-com-data
 
@@ -135,6 +182,7 @@ Idempotency-Key: exemplo-estorno-com-data
 
 ### Erro: saque maior que o saldo → 422 account.insufficient_balance
 POST {{baseUrl}}/withdrawals
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 Idempotency-Key: exemplo-saque-bruno
 
@@ -147,6 +195,7 @@ Idempotency-Key: exemplo-saque-bruno
 
 ### Erro: escrita sem Idempotency-Key → 400 idempotency.key_required
 POST {{baseUrl}}/withdrawals
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 
 {
@@ -158,10 +207,12 @@ Content-Type: application/json
 
 ### Fecha o período 2026-01, o próximo a fechar
 POST {{baseUrl}}/periods/2026-01/close
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Idempotency-Key: exemplo-fechamento-2026-01
 
 ### Erro: lançar num período fechado → 422 entry.booking_date_in_closed_period
 POST {{baseUrl}}/deposits
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 Idempotency-Key: exemplo-deposito-periodo-fechado
 
@@ -177,6 +228,7 @@ Idempotency-Key: exemplo-deposito-periodo-fechado
 # A concessão debita a 1.6.1 (empréstimos a receber) e credita a conta da Ana.
 # @name emprestimo
 POST {{baseUrl}}/loans
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 Idempotency-Key: exemplo-emprestimo-ana
 
@@ -193,9 +245,11 @@ Idempotency-Key: exemplo-emprestimo-ana
 
 ### Saldo da 1.6.1 depois da concessão: 300,00
 GET {{baseUrl}}/accounts/by-code/1.6.1/balance
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 
 ### Paga a parcela 1 → 200, parcela Paid
 POST {{baseUrl}}/loans/{{emprestimo.response.body.$.id}}/payments
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 Idempotency-Key: exemplo-pagamento-ana-1
 
@@ -208,6 +262,7 @@ Idempotency-Key: exemplo-pagamento-ana-1
 ### O mesmo pagamento com outra chave: 200 com o estado atual, sem lançar de novo.
 # O pagamento é reconhecido pela parcela, não pela chave.
 POST {{baseUrl}}/loans/{{emprestimo.response.body.$.id}}/payments
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 Idempotency-Key: exemplo-pagamento-ana-1-repetido
 
@@ -219,6 +274,7 @@ Idempotency-Key: exemplo-pagamento-ana-1-repetido
 
 ### Erro: pagar a parcela 3 antes da 2 → 422 loan.installment_out_of_order
 POST {{baseUrl}}/loans/{{emprestimo.response.body.$.id}}/payments
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 Idempotency-Key: exemplo-pagamento-ana-3
 
@@ -230,11 +286,13 @@ Idempotency-Key: exemplo-pagamento-ana-3
 ### Carteira em 2026-12-20: 200,00 a pagar no contrato da Ana,
 # 100,00 em até 90 dias (parcela 2) e 100,00 em mais de 90 dias (parcela 3)
 GET {{baseUrl}}/loans?asOf=2026-12-20&page=1&pageSize=50
+Authorization: Bearer {{reportingToken.response.body.$.access_token}}
 
 ### Erro: concessão com data no período 2026-01, fechado acima →
 # 422 entry.booking_date_in_closed_period, o código do ledger. O contrato fica Rejected,
 # e reenviar a requisição devolve a mesma resposta.
 POST {{baseUrl}}/loans
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 Idempotency-Key: exemplo-emprestimo-periodo-fechado
 
@@ -256,15 +314,18 @@ Idempotency-Key: exemplo-emprestimo-periodo-fechado
 ### Um contrato com saldo devedor no fim do mês aberto: guarde contractId e grantDate
 # @name carteira
 GET {{baseUrl}}/loans?asOf=2026-11-30&page=1&pageSize=1
+Authorization: Bearer {{reportingToken.response.body.$.access_token}}
 
 ### Partidas da 1.6.1 na data da concessão desse contrato. A concessão é a linha
 # Debit com externalReference loan-{contractId}: copie o journalEntryId dela para
 # a variável @concessao, no topo do arquivo.
 GET {{baseUrl}}/accounts/by-code/1.6.1/entries?date={{carteira.response.body.$[0].grantDate}}
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 
 ### Estorna a concessão com data contábil no mês aberto → 201. O ledger aceita, mas
 # o contrato continua com o saldo devedor no Credit (ADR 0012).
 POST {{baseUrl}}/journal-entries/{{concessao}}/reversal
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Content-Type: application/json
 Idempotency-Key: roteiro-estorno-concessao
 
@@ -275,4 +336,5 @@ Idempotency-Key: roteiro-estorno-concessao
 ### Fecha 2026-11. Daqui em diante, o relatório desse mês é recusado com
 # position.ledger_mismatch: a 1.6.1 caiu o valor do principal, e a carteira não.
 POST {{baseUrl}}/periods/2026-11/close
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
 Idempotency-Key: roteiro-fechamento-2026-11

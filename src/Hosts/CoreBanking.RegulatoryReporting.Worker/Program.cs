@@ -1,5 +1,6 @@
 using Amazon.S3;
 
+using CoreBanking.Auth.Client;
 using CoreBanking.RegulatoryReporting.Worker.Api;
 using CoreBanking.RegulatoryReporting.Worker.Hosting;
 using CoreBanking.RegulatoryReporting.Worker.Reporting;
@@ -45,9 +46,12 @@ builder.Services.AddSingleton<IAmazonS3>(services =>
 // Typed client: IHttpClientFactory reuses and rotates the connection handlers. The standard pipeline retries
 // transient failures (5xx, 408, 429, network) with exponential backoff, with a timeout per attempt and in total, and
 // a circuit breaker. Safe here because the worker only sends GETs.
-builder.Services.AddHttpClient<CoreBankingApiClient>((services, http) =>
-        http.BaseAddress = services.GetRequiredService<IOptions<CoreBankingApiOptions>>().Value.BaseUrl)
-    .AddStandardResilienceHandler();
+var apiClient = builder.Services.AddHttpClient<CoreBankingApiClient>((services, http) =>
+    http.BaseAddress = services.GetRequiredService<IOptions<CoreBankingApiOptions>>().Value.BaseUrl);
+apiClient.AddStandardResilienceHandler();
+
+// Added after the pipeline, so it runs inside each attempt: a Keycloak that is starting or restarting is retried too.
+apiClient.AddClientCredentials("Auth");
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IReportStore, S3ReportStore>();
