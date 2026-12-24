@@ -29,7 +29,7 @@ public sealed class CreditFixture : IAsyncLifetime
     public const string LedgerDatabase = "CoreBankingTests";
 
     private readonly MsSqlContainer _container =
-        new MsSqlBuilder("mcr.microsoft.com/mssql/server:2025-latest").Build();
+        new MsSqlBuilder("mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901").Build();
 
     private CreditApiFactory? _api;
 
