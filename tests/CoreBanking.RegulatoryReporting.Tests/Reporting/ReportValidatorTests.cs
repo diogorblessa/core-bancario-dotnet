@@ -70,6 +70,33 @@ public class ReportValidatorTests
         Assert.DoesNotContain("11111111111", error.Message);
     }
 
+    // A name registered before the ledger refused these characters. XML cannot hold them: without this check the
+    // writer throws while saving and the run ends with no list of errors.
+    [Theory]
+    [InlineData('\u0001')]
+    [InlineData('\uFFFF')]
+    [InlineData('\uD800')]
+    public void NameWithCharacterXmlCannotHold_ReturnsInvalidNameWithCustomerId(char invalid)
+    {
+        var ana = Position(Ana, "52998224725", upTo90: 100.00m, over90: 0m, overdue: 0m) with { Name = $"Ana{invalid}Teste" };
+
+        var error = Assert.Single(ReportValidator.Validate(Input(ledgerBalance: 100.00m, ana)));
+
+        Assert.Equal("customer.invalid_name", error.Code);
+        Assert.Contains(Ana.ToString(), error.Message);
+        // The message goes to the log: not the name itself.
+        Assert.DoesNotContain("Teste", error.Message);
+    }
+
+    [Fact]
+    public void NameWithAccentsTabAndCharacterOutsideBmp_ReturnsNoErrors()
+    {
+        // Tab is valid in XML 1.0, and "𝒜" is a surrogate pair: neither stops the writer.
+        var ana = Position(Ana, "52998224725", upTo90: 100.00m, over90: 0m, overdue: 0m) with { Name = "Zoë\tÑúñez 𝒜" };
+
+        Assert.Empty(ReportValidator.Validate(Input(ledgerBalance: 100.00m, ana)));
+    }
+
     [Fact]
     public void NegativeAmount_ReturnsOneErrorPerCustomer()
     {
