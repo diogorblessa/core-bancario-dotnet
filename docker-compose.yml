@@ -15,7 +15,7 @@ x-rabbitmq-connection: &rabbitmq-connection "amqp://${RABBITMQ_USER:-corebanking
 
 services:
   sqlserver:
-    image: mcr.microsoft.com/mssql/server:2025-latest
+    image: mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_PID: Developer
@@ -35,7 +35,7 @@ services:
       start_period: 20s
 
   rabbitmq:
-    image: rabbitmq:4-management
+    image: rabbitmq:4.4.1-management@sha256:73dca939cbad888a3111f3db20800f1d30d6c66cae55339423bbfa4e7a425fb7
     # Fixed hostname: the data folder is named after the node (rabbit@<hostname>).
     hostname: rabbitmq
     environment:
@@ -167,7 +167,7 @@ services:
   # AWS emulator (S3) for the regulatory reports. "persistent" writes every change to the volume; the default,
   # "memory", loses the objects on restart. The image has its own healthcheck.
   floci:
-    image: floci/floci:2.7.0
+    image: floci/floci:2.7.0@sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687
     environment:
       FLOCI_STORAGE_MODE: persistent
     # Loopback only: Floci accepts any credentials, so on 0.0.0.0 anyone on the network could read the bucket.
@@ -179,7 +179,7 @@ services:
   # Runs once: creates the reports bucket if it is missing and exits with code 0. The credentials are fake: Floci
   # accepts any non-empty pair.
   floci-init:
-    image: amazon/aws-cli:2.44.7
+    image: amazon/aws-cli:2.44.7@sha256:fb403a66a6ff9d8b166a20c18e6904b04aa25fcf8f27ce748752dcffece394f7
     environment:
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test

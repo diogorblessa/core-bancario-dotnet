@@ -14,7 +14,7 @@ public sealed class FlociFixture : IAsyncLifetime
     private const ushort Port = 4566;
 
     // The image ships its own HEALTHCHECK, so the wait strategy just follows it.
-    private readonly IContainer _container = new ContainerBuilder("floci/floci:2.7.0")
+    private readonly IContainer _container = new ContainerBuilder("floci/floci:2.7.0@sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687")
         .WithPortBinding(Port, assignRandomHostPort: true)
         .WithWaitStrategy(Wait.ForUnixContainer().UntilContainerIsHealthy())
         .Build();

@@ -24,10 +24,10 @@ public sealed class ReconciliationFixture : IAsyncLifetime
     public const string ReconciliationDatabase = "CoreBankingReconciliationTests";
 
     private readonly MsSqlContainer _sqlServer =
-        new MsSqlBuilder("mcr.microsoft.com/mssql/server:2025-latest").Build();
+        new MsSqlBuilder("mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901").Build();
 
     private readonly RabbitMqContainer _rabbitMq =
-        new RabbitMqBuilder("rabbitmq:4-management").Build();
+        new RabbitMqBuilder("rabbitmq:4.4.1-management@sha256:73dca939cbad888a3111f3db20800f1d30d6c66cae55339423bbfa4e7a425fb7").Build();
 
     private ServiceProvider? _services;
 

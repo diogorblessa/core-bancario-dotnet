@@ -83,6 +83,13 @@ Cada database tem dois logins: o do migrator, que altera o schema, e o da aplica
 - No ledger, o `DENY UPDATE, DELETE` em `JournalEntries` e `Postings` vence a permissão do schema. Um lançamento gravado não muda: uma correção é um estorno. Fora dessas duas tabelas, a API só apaga as chaves de idempotência vencidas.
 - Nos três schemas, o login da aplicação também não grava no `__EFMigrationsHistory`, onde o migrator registra as migrations que já aplicou: apagar uma linha quebraria o próximo deploy, e inserir uma faria o migrator pular uma migration.
 
+### Imagens e Actions fixadas
+
+Uma tag de imagem (`2025-latest`, `10.0`) ou de Action (`@v4`) pode passar a apontar para outro conteúdo sem nenhuma mudança no repositório. Por isso toda imagem do compose e dos Dockerfiles leva o digest ao lado da tag (`tag@sha256:...`), e toda Action leva o SHA do commit, com a versão num comentário (`actions/checkout@<sha> # v4.4.0`).
+
+- O [`scripts/check-pinned.sh`](scripts/check-pinned.sh) roda no CI e falha se alguma referência não estiver fixada.
+- As fixtures de teste (Testcontainers) usam as mesmas imagens do compose. O script confere que cada imagem das fixtures, e a do `db/Dockerfile`, é igual à do compose.
+
 Testes:
 
 ```bash
@@ -487,6 +494,7 @@ tests/
 ├─ CoreBanking.StatementGenerator.Tests
 └─ CoreBanking.Testing                       o init.sql do banco e os logins, para as fixtures
 db/                            imagem do db-init e o script que cria databases e logins
+scripts/                       verificação do CI: imagens e Actions fixadas
 docs/adr/                      decisões de arquitetura
 docs/auditoria/                auditorias técnicas
 ```
@@ -524,5 +532,5 @@ Arquivos de raiz que valem para toda a solution:
 - Uma branch por tarefa e pull request com checklist de autorrevisão. A `main` é protegida e exige CI verde.
 - Commits no padrão Conventional Commits, em português.
 - TDD com xUnit v3.
-- O CI roda `dotnet format --verify-no-changes`, build, testes, `docker compose build` e um teste de fumaça que sobe o compose e chama o `/health/ready` da API e do serviço de conciliação.
+- O CI confere que imagens e Actions estão fixadas (`scripts/check-pinned.sh`) e roda `dotnet format --verify-no-changes`, build, testes, `docker compose build` e um teste de fumaça que sobe o compose e chama o `/health/ready` da API e do serviço de conciliação.
 - Código e identificadores em inglês; documentação em português.
