@@ -119,7 +119,7 @@ Ficou como está: a consulta lê o resumo e a página em duas leituras. Um uploa
 - **DEBT-004:** resolvido, confirmado. A migration `AddLedgerReadIndexes` cria os índices.
 - **DEBT-006:** resolvido, confirmado. `IdempotencyCleanup` apaga em lotes, em ordem, pelo índice `IX_IdempotencyRecords_CreatedAt`.
 - **DEBT-008:** mantido como decisão documentada. O `HandlerRunner` não mudou na fase 2.
-- **DEBT-001** continua aberto e é pré-requisito da fase 3, como a auditoria da fase 1 registrou.
+- **DEBT-001** continua aberto e é pré-requisito da fase 3, como a auditoria da fase 1 registrou. *Resolvido depois, no início da fase 3: a idempotência saiu do host para o módulo Ledger (teste `ModuleBoundaryTests.ApiErrorHandling_DoesNotUseLedgerPersistence`; ver a [auditoria da fase 1](2026-12-07-auditoria-fase-1.md#status-das-correções)).*
 
 ---
 

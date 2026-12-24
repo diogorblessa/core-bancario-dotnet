@@ -6,7 +6,7 @@ Um mini core bancário de portfólio. O núcleo é um **ledger contábil por par
 
 ## Arquitetura
 
-Arquitetura-alvo, ao fim da fase 3:
+Arquitetura ao fim da fase 3 (o frontend entra na fase 4):
 
 ```mermaid
 flowchart LR
@@ -38,7 +38,8 @@ flowchart LR
 - **Monolito modular:** cada módulo tem quatro projetos (`Domain`, `Application`, `Infrastructure`, `Contracts`) e um schema próprio no banco. Um módulo só enxerga o `Contracts` de outro. Ver [ADR 0001](docs/adr/0001-monolito-modular-na-fase-1.md).
 - **Ledger:** cada operação gera uma transação contábil cujos débitos e créditos sempre fecham em zero. Tem idempotência por chave, concorrência otimista e outbox gravado na mesma transação.
 - **Conciliação:** um serviço próprio, com database própria ([ADR 0011](docs/adr/0011-extracao-da-conciliacao-para-servico-proprio.md)). Consome os eventos do ledger via RabbitMQ, com retry e fila de mensagens mortas ([ADR 0010](docs/adr/0010-mensageria-com-rabbitmq-client.md)), e concilia contra um extrato externo fictício. Ver [Conciliação](#conciliação).
-- **Relatório regulatório:** um Worker Service calcula a posição de crédito por cliente, valida contra a contabilidade e contra um XSD, e envia o arquivo para o S3, emulado localmente pelo Floci ([ADR 0003](docs/adr/0003-floci-como-emulador-de-aws.md)).
+- **Crédito:** um módulo do monolito. A concessão e o pagamento de parcela lançam no ledger sem transação compartilhada com ele: o contrato fica pendente até o ledger confirmar, e o reenvio usa a mesma chave de idempotência ([ADR 0012](docs/adr/0012-integracao-credit-ledger-por-idempotencia.md)).
+- **Relatório regulatório:** um Worker Service calcula a posição de crédito por cliente, valida contra a contabilidade e contra um XSD, e envia o arquivo para o S3, emulado localmente pelo Floci ([ADR 0003](docs/adr/0003-floci-como-emulador-de-aws.md)). Ver [Relatório regulatório](#relatório-regulatório).
 
 ## Fases
 
@@ -47,7 +48,7 @@ flowchart LR
 | 0 | Estrutura do repositório, CI, compose, ADRs iniciais | ✅ Concluída |
 | 1 | Ledger: partidas dobradas, idempotência, concorrência, períodos contábeis, outbox | ✅ Concluída |
 | 2 | Conciliação: RabbitMQ, outbox relay, retry, dead-letter, extração para serviço próprio | ✅ Concluída |
-| 3 | Crédito e relatório regulatório: Worker Service, validação, XML, upload para S3 | 🚧 Em construção |
+| 3 | Crédito e relatório regulatório: Worker Service, validação, XML, upload para S3 | ✅ Concluída |
 | 4 | Frontend React + TypeScript e deploy curto na AWS | — |
 
 ## Como rodar
@@ -63,6 +64,7 @@ docker compose up
 - O SQL Server fica em `localhost:1433` (usuário `sa`). A senha padrão de desenvolvimento está em [`.env.example`](.env.example). Para trocar, copie o arquivo para `.env`.
 - O RabbitMQ fica em `localhost:5672`, e o painel de gestão em `http://localhost:15672`. Usuário e senha padrão também estão no [`.env.example`](.env.example).
 - O Floci, emulador do S3, fica em `http://localhost:4566`, com o bucket `regulatory-reports` já criado. Ele aceita qualquer credencial não vazia, por exemplo `test`/`test`.
+- O worker do relatório regulatório roda agendado, sem porta. Ver [Relatório regulatório](#relatório-regulatório).
 - Todas as portas ficam só no `127.0.0.1`, porque as senhas padrão são públicas: outra máquina da rede não alcança o banco nem o broker.
 
 Testes:
@@ -71,7 +73,7 @@ Testes:
 dotnet test
 ```
 
-Os testes de domínio e da Application rodam em memória, sem Docker (a Application usa fakes escritos à mão no lugar do banco). Os testes de integração sobem containers reais (SQL Server e RabbitMQ) com Testcontainers, então o Docker precisa estar rodando.
+Os testes de domínio e da Application rodam em memória, sem Docker (a Application usa fakes escritos à mão no lugar do banco). Os testes de integração sobem containers reais (SQL Server, RabbitMQ e Floci) com Testcontainers, então o Docker precisa estar rodando.
 
 Cobertura de código:
 
@@ -85,7 +87,7 @@ Cada projeto de teste grava um arquivo `.cobertura.xml` em `TestResults/`. Os te
 
 ## Usando a API
 
-O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.http) traz um fluxo completo para a extensão REST Client do VS Code: cadastra dois clientes, deposita, transfere, consulta o saldo numa data, estorna, fecha um período, concede e paga um empréstimo e provoca os erros mais comuns. Execute as requisições de cima para baixo, com o `docker compose up` rodando.
+O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.http) traz um fluxo completo para a extensão REST Client do VS Code: cadastra dois clientes, deposita, transfere, consulta o saldo numa data, estorna, fecha um período, concede e paga um empréstimo e provoca os erros mais comuns. Execute as requisições de cima para baixo, com o `docker compose up` rodando. A última seção é à parte: é o passo do estorno no [roteiro do relatório regulatório](#roteiro-arquivo-no-bucket-e-relatório-recusado), num banco com a carteira fictícia.
 
 | Método e rota | O que faz | Sucesso |
 |---|---|---|
@@ -107,7 +109,7 @@ O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.htt
 
 - **Data contábil:** depósito, saque, transferência e estorno aceitam `bookingDate`. Sem ele, vale a data de hoje no fuso de São Paulo. No estorno, o corpo inteiro é opcional. A data pode ser retroativa desde que o período esteja aberto ([ADR 0005](docs/adr/0005-data-contabil-com-fechamento-mensal.md)). O calendário começa em `2026-01` ([ADR 0009](docs/adr/0009-periodo-inicial-do-calendario-contabil.md)).
 - **Idempotência:** toda escrita do ledger exige o header `Idempotency-Key` (até 100 caracteres). Reenviar a mesma requisição com a mesma chave devolve a resposta gravada, com o header `Idempotent-Replayed: true`, e não lança de novo. A mesma chave com outro corpo ou outra rota é recusada. ([ADR 0007](docs/adr/0007-idempotencia-por-chave-na-mesma-transacao.md)).
-- **Crédito:** a concessão e o pagamento lançam no ledger sem transação compartilhada com ele. O contrato é gravado pendente antes da chamada; `202` quer dizer que o ledger não respondeu, e um serviço em segundo plano reenvia o lançamento com a mesma chave até ter resposta. Uma recusa do ledger chega como `422` com o código do próprio ledger (por exemplo, `account.insufficient_balance`).
+- **Crédito:** a concessão e o pagamento lançam no ledger sem transação compartilhada com ele. O contrato é gravado pendente antes da chamada; `202` quer dizer que o ledger não respondeu, e um serviço em segundo plano reenvia o lançamento com a mesma chave até ter resposta. Uma recusa do ledger chega como `422` com o código do próprio ledger (por exemplo, `account.insufficient_balance`). Uma data num mês já fechado é recusada antes de gravar o contrato, com o mesmo código que o ledger daria.
 - **Idempotência no crédito:** `POST /loans` grava a chave e o hash no próprio contrato. Reenviar a mesma requisição devolve o contrato no estado atual, e uma concessão recusada devolve de novo o mesmo `422`, com o mesmo código. `POST /loans/{id}/payments` também exige o header, mas o pagamento é reconhecido pela parcela: repetir o pagamento de uma parcela paga ou pendente, com o mesmo valor, devolve o estado atual sem lançar de novo, mesmo com outra chave ou outra data. As rotas do crédito não enviam `Idempotent-Replayed`.
 - **Carteira fictícia:** `dotnet run --project tools/CoreBanking.PortfolioSeeder -- --base-url http://localhost:8080 --seed 2026` preenche um banco vazio, só pela API, com 30 clientes, um depósito para cada, 50 empréstimos concedidos desde `2026-01` e as parcelas vencidas pagas, menos as de uns 10% dos contratos, que ficam em atraso. Depois fecha os períodos de `2026-01` até o penúltimo mês completo e deixa o último aberto. Cada escrita usa uma chave fixa, então rodar de novo no mesmo mês, dentro dos 7 dias em que o ledger guarda as chaves, só repete as respostas. Fechar um período não tem volta: rode num banco que você pode recriar.
 - **Concorrência:** duas operações na mesma conta ao mesmo tempo não sobrescrevem o saldo uma da outra. A perdedora é repetida automaticamente, até 3 tentativas, e só então a API responde `409` ([ADR 0008](docs/adr/0008-concorrencia-otimista-nas-contas-e-bloqueio-no-calendario.md)).
@@ -234,6 +236,133 @@ No PowerShell do Windows 5.1, `curl` é um apelido de outro comando: use `curl.e
 
 Também vão para a DLQ, sem retry, os eventos recusados por regra de negócio: `ledger_item.external_reference_required` (um estorno antigo, gravado sem referência externa), `ledger_item.external_reference_too_long` e `ledger_item.invalid_amount`. Esses códigos ficam no header `x-last-error` e no log, porque não há uma requisição HTTP para recebê-los.
 
+## Relatório regulatório
+
+> O arquivo é **inspirado** no Documento 3040 do SCR, de forma simplificada e **sem nenhuma pretensão de conformidade**. Ele não segue o leiaute, os códigos nem as regras de envio do Banco Central.
+
+O `RegulatoryReporting.Worker` é um processo separado, que não referencia nenhum módulo e só fala HTTP com a API. Para uma data-base, o último dia de um mês fechado, ele:
+
+1. confere se o período está fechado (`GET /periods/{yyyy-MM}`);
+2. lê os contratos com saldo devedor na data (`GET /loans?asOf=`, todas as páginas) e o saldo da conta `1.6.1` (`GET /accounts/by-code/1.6.1/balance?asOf=`);
+3. calcula a posição de cada cliente: o saldo devedor dos contratos dele, dividido em vencido, a vencer em até 90 dias e a vencer em mais de 90 dias;
+4. valida a posição contra a contabilidade e gera o XML;
+5. valida o XML contra o XSD [`credit-position-v1.xsd`](src/Hosts/CoreBanking.RegulatoryReporting.Worker/Schemas/credit-position-v1.xsd);
+6. envia o arquivo para o bucket `regulatory-reports`, na chave `credit-position/{yyyy-MM}/{yyyyMMddHHmmss}.xml`, com os metadados `reference-date` e `sha256` (o hash dos bytes enviados).
+
+Qualquer erro de validação para o processo antes do envio, e nada chega ao bucket.
+
+- **Execução única:** `docker compose run --rm regulatory-worker --reference-date 2026-10-31` sai com `0` quando o arquivo foi enviado e `1` em qualquer falha, que é o que um agendador externo (cron, Kubernetes CronJob) espera. Numa falha de validação, os erros também saem em JSON na saída padrão.
+- **Agendado:** o serviço `regulatory-worker` do compose roda sem argumento. Faz um ciclo na subida e depois um por dia (`Reporting:Interval`). Cada ciclo gera o relatório de todo mês fechado que ainda não tem arquivo no bucket, do mais antigo para o mais novo. Um mês que falha não impede os outros e é tentado de novo no ciclo seguinte.
+- **Nunca sobrescreve:** gerar de novo a mesma data-base cria outro objeto, com outro horário na chave, e o anterior fica. A gravação é condicional (`If-None-Match: *`), então nem duas execuções no mesmo segundo substituem um arquivo. Com o período fechado, os números saem iguais.
+- **Só o que o ledger confirmou:** um contrato pendente, recusado, concedido depois da data-base ou quitado até ela não entra. Uma parcela que vence na própria data-base ainda conta como a vencer.
+- **Resiliência e logs:** o cliente HTTP repete com espera crescente as falhas temporárias da API. Os logs saem em JSON, como os da API (`docker compose logs regulatory-worker`), com uma linha `Error` por erro de validação.
+
+| Código | Quando |
+|---|---|
+| `period.not_closed` | O mês da data-base está aberto e ainda aceita lançamentos |
+| `report.empty` | Nenhum cliente com saldo devedor na data |
+| `position.ledger_mismatch` | A soma das posições (razão auxiliar, contrato a contrato) é diferente do saldo da `1.6.1` (razão geral) |
+| `customer.invalid_document` | CPF com dígito verificador inválido |
+| `customer.invalid_name` | Nome com caractere que o XML não aceita, gravado antes de o cadastro recusá-lo |
+| `position.negative_amount` | Valor negativo numa posição |
+| `position.total_mismatch` | Faixas que não somam o total do cliente |
+| `position.duplicate_contract` | O mesmo contrato duas vezes na leitura paginada do `GET /loans` |
+| `xsd.invalid` | XML que não passa no XSD, com o motivo. O documento é validado em memória, antes de virar texto, então a mensagem não tem número de linha |
+
+O XSD confere a forma: elementos obrigatórios, datas, valores com ponto decimal e até 2 casas, CPF com 11 dígitos. As somas, o dígito verificador do CPF e o confronto com a contabilidade ficam no código, porque um XSD não os expressa. O começo de um arquivo gerado:
+
+```xml
+<CreditPositionReport xmlns="urn:corebanking:credit-position:v1">
+  <Header>
+    <ReferenceDate>2026-10-31</ReferenceDate>
+    <InstitutionCode>99999999</InstitutionCode>
+    <GeneratedAt>2026-12-23T19:35:10-03:00</GeneratedAt>
+    <CustomerCount>18</CustomerCount>
+    <TotalOutstanding>452626.98</TotalOutstanding>
+  </Header>
+  <Customer>
+    <Document>16671205817</Document>
+    <Name>Carla Santos</Name>
+    <Total>77316.20</Total>
+    <DueUpTo90Days>42393.03</DueUpTo90Days>
+    <DueOver90Days>34923.17</DueOver90Days>
+    <Overdue>0.00</Overdue>
+    <Contract>
+      <ContractId>25ff6056-9df0-40c9-aefd-01202771952b</ContractId>
+      <GrantDate>2026-05-09</GrantDate>
+      <Outstanding>20170.95</Outstanding>
+      <DueUpTo90Days>10085.43</DueUpTo90Days>
+      <DueOver90Days>10085.52</DueOver90Days>
+      <Overdue>0.00</Overdue>
+    </Contract>
+```
+
+### Correspondência com o Documento 3040
+
+Mapa feito a partir do [leiaute e das instruções de preenchimento](https://www.bcb.gov.br/estabilidadefinanceira/scrdoc3040) publicados pelo Banco Central:
+
+| Conceito | Documento 3040 | Este projeto |
+|---|---|---|
+| Data-base | `Doc3040/@DtBase` (`AAAA-MM`) | `Header/ReferenceDate` (último dia do mês) |
+| Total de clientes | `Doc3040/@TotalCli` | `Header/CustomerCount` |
+| Cliente | `Cli/@Cd` (CPF com 11 dígitos) e `@Tp` = 1 (pessoa física) | `Customer/Document` |
+| Operação | `Op/@Contrt` (código interno); `@IPOC` é o identificador padronizado | `Contract/ContractId` |
+| Data de contratação | `Op/@DtContr` | `Contract/GrantDate` |
+| A vencer até 90 dias | `Venc/@v110` + `@v120` + `@v130` | `DueUpTo90Days` |
+| A vencer acima de 90 dias | `Venc/@v140` a `@v190` | `DueOver90Days` |
+| Vencido | `Venc/@v205` a `@v290` | `Overdue` |
+
+O valor contratado (`Op/@VlrContr`), o vencimento da operação (`Op/@DtVencOp`) e a conta COSIF (`Op/@Cosif`) existem no modelo (`principal`, última parcela, conta `1.6.1`), mas não vão no arquivo.
+
+Diferenças em relação ao 3040:
+
+- O 3040 tem faixas de vencimento mais finas e informa o valor presente. Aqui são 3 faixas, e não há juros.
+- O 3040 só individualiza clientes com responsabilidade de R$ 200,00 ou mais. Aqui todo cliente com saldo entra.
+- O nome do cliente (`NomeCli`) só é informado para cliente no exterior. Aqui o arquivo leva o nome de todos.
+- Uma operação quitada é informada uma vez, no mês da saída. Aqui ela simplesmente não aparece.
+- Não há taxa, garantias, provisão nem modalidade da operação.
+
+Um ponto coincide com o oficial: a parcela que vence no último dia do mês e não foi paga conta como a vencer (`v110`), e não como vencida.
+
+### Roteiro: arquivo no bucket e relatório recusado
+
+Os comandos abaixo usam datas de dezembro de 2026: `2026-10` é o penúltimo mês completo, que o seeder fecha, e `2026-11` é o último, que ele deixa aberto. Em outro mês, troque as datas. Fechar um período não tem volta: comece com um volume novo (`docker compose down -v` apaga o atual).
+
+1. Suba o ambiente e preencha a carteira:
+
+   ```bash
+   docker compose up -d --wait
+   dotnet run --project tools/CoreBanking.PortfolioSeeder -- --base-url http://localhost:8080 --seed 2026
+   ```
+
+2. Gere o relatório do mês fechado. O processo sai com `0`, e o log mostra `Report for 2026-10-31 uploaded as credit-position/2026-10/….xml`:
+
+   ```bash
+   docker compose run --rm regulatory-worker --reference-date 2026-10-31
+   ```
+
+3. Liste o bucket. O comando usa o AWS CLI do container `floci-init`, então não precisa instalá-lo. Com o AWS CLI instalado, o equivalente é `aws --endpoint-url http://localhost:4566 s3 ls s3://regulatory-reports --recursive`, com as credenciais `test`/`test`.
+
+   ```bash
+   docker compose run --rm -T --entrypoint aws floci-init s3 ls s3://regulatory-reports --recursive
+   ```
+
+4. Estorne uma concessão com data contábil no mês aberto e feche o mês. A última seção do [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.http) faz isso: acha um contrato, mostra o lançamento da concessão dele na conta `1.6.1` e o estorna com `bookingDate` em `2026-11-20`. O ledger aceita o estorno, mas o contrato continua com o saldo devedor no Credit ([ADR 0012](docs/adr/0012-integracao-credit-ledger-por-idempotencia.md)).
+
+5. Gere o relatório desse mês. O processo sai com `1`, e a diferença é o principal do contrato estornado:
+
+   ```bash
+   docker compose run --rm regulatory-worker --reference-date 2026-11-30
+   ```
+
+   ```json
+   {"referenceDate":"2026-11-30","errors":[{"code":"position.ledger_mismatch","message":"Positions total 469721.35, but the ledger balance of account 1.6.1 is 431738.35."}]}
+   ```
+
+6. Liste o bucket de novo: nenhum objeto em `credit-position/2026-11/`. Se o serviço agendado tiver feito um ciclo depois do seeder (por exemplo, depois de um `docker compose up` de novo), aparecem também os arquivos de `2026-01` a `2026-09`, porque ele gera todo mês fechado sem arquivo.
+
+No PowerShell, o código de saída do último comando fica em `$LASTEXITCODE`; no bash, em `$?`.
+
 ## Regras de negócio e códigos de erro
 
 - **Partidas dobradas:** todo lançamento tem ao menos duas partidas e a soma dos débitos é igual à dos créditos. Um depósito debita a conta de liquidação (`1.1.2`, ativo) e credita a conta do cliente (`4.1.1.NNNNNN`, passivo).
@@ -253,7 +382,7 @@ Também vão para a DLQ, sem retry, os eventos recusados por regra de negócio: 
 | 405 | `request.method_not_allowed` | Método HTTP que a rota não aceita |
 | 413 | `request.too_large` | Extrato com mais de 5 MB |
 | 415 | `request.unsupported_media_type` | Corpo sem `Content-Type: application/json` |
-| 409 | `concurrency.conflict` | Conflito de concorrência que persistiu depois das 3 tentativas. No crédito, sem novas tentativas |
+| 409 | `concurrency.conflict` | Conflito de concorrência que persistiu depois das 3 tentativas. No crédito, sem novas tentativas, ou contrato ocupado por outra operação por mais de 10 s |
 | 422 | `idempotency.key_reuse_mismatch` | Chave já usada com outra requisição |
 | 422 | `customer.name_required`, `customer.name_too_long`, `customer.invalid_name` | Nome vazio, com mais de 200 caracteres ou com caractere de controle ou que o XML não aceita |
 | 422 | `customer.document_required`, `customer.invalid_document` | CPF ausente ou com dígito verificador inválido |
@@ -291,10 +420,12 @@ Os códigos `entry.unbalanced`, `entry.too_few_postings`, `posting.invalid_side`
 
 ### Limitações conhecidas
 
+- **Sem autenticação:** a API não tem login nem permissões, por decisão do projeto. Quem alcança a porta fecha períodos (sem volta), estorna lançamentos e lista o CPF e o nome de todos os clientes no `GET /loans`. Por isso as portas do compose ficam só no `127.0.0.1`.
 - **Saldo histórico com lançamento retroativo:** a regra "a conta de cliente não fica negativa" é conferida contra o saldo atual, não em cada data desde a data contábil. Exemplo: um depósito de 100,00 hoje seguido de um saque de 100,00 com data de dez dias atrás é aceito. O saldo atual fica zero, mas o saldo consultado com `asOf` entre as duas datas aparece negativo. Conferir cada data exigiria recalcular o histórico com bloqueio a cada lançamento retroativo.
 - **Um relay por instância da API:** duas instâncias publicariam as mesmas mensagens. O inbox da conciliação absorve as cópias, mas o tráfego dobra ([ADR 0010](docs/adr/0010-mensageria-com-rabbitmq-client.md)).
 - **RabbitMQ de um nó só, com filas `classic` e um usuário para os dois serviços.** O que mudaria em produção está no ADR 0010.
-- As dívidas técnicas estão listadas nas auditorias da [fase 1](docs/auditoria/2026-12-07-auditoria-fase-1.md) e da [fase 2](docs/auditoria/2026-12-19-auditoria-fase-2.md). A fase 2 resolveu o DEBT-003 (outbox pronto para o relay), o DEBT-004 (índices de leitura) e o DEBT-006 (retenção da idempotência), e a correção da auditoria dela resolveu o DEBT-011 (custo da conciliação por volume) e o DEBT-012 (testes de arquitetura dos hosts).
+- **Divergência depois de estornar uma concessão ou um pagamento:** o ledger aceita o estorno, mas o Credit não fica sabendo, e não há no Credit uma função de ajuste. Do mês do estorno em diante, a carteira não fecha com a conta `1.6.1`, e todo relatório é recusado com `position.ledger_mismatch`. O worker agendado tenta de novo a cada dia e registra o erro. Para recomeçar a demonstração, apague o volume (`docker compose down -v`). Em produção, o estorno de uma operação de crédito passaria pelo próprio Credit ([ADR 0012](docs/adr/0012-integracao-credit-ledger-por-idempotencia.md)).
+- As dívidas técnicas estão listadas nas auditorias da [fase 1](docs/auditoria/2026-12-07-auditoria-fase-1.md), da [fase 2](docs/auditoria/2026-12-19-auditoria-fase-2.md) e da [fase 3](docs/auditoria/2026-12-23-auditoria-fase-3.md). A fase 2 resolveu o DEBT-003 (outbox pronto para o relay), o DEBT-004 (índices de leitura) e o DEBT-006 (retenção da idempotência), e a correção da auditoria dela resolveu o DEBT-011 (custo da conciliação por volume) e o DEBT-012 (testes de arquitetura dos hosts). A fase 3 resolveu o DEBT-001 (idempotência fora do host HTTP), e a correção da auditoria dela resolveu do DEBT-013 ao DEBT-016 (espera da trava do contrato, conferências do relatório, meses sem arquivo no modo agendado e chave já lançada com outro pedido).
 
 ## Estrutura
 
@@ -306,13 +437,18 @@ src/
 │  │  ├─ CoreBanking.Ledger.Application
 │  │  ├─ CoreBanking.Ledger.Infrastructure      inclui o OutboxRelay
 │  │  └─ CoreBanking.Ledger.Contracts           inclui o evento publicado e o serviço de lançamento
+│  ├─ Credit/
+│  │  ├─ CoreBanking.Credit.Domain
+│  │  ├─ CoreBanking.Credit.Application
+│  │  ├─ CoreBanking.Credit.Infrastructure      inclui o reenvio dos lançamentos pendentes
+│  │  └─ CoreBanking.Credit.Contracts
 │  └─ Reconciliation/
 │     ├─ CoreBanking.Reconciliation.Domain
 │     ├─ CoreBanking.Reconciliation.Application
 │     ├─ CoreBanking.Reconciliation.Infrastructure  consumidor, retry e DLQ
 │     └─ CoreBanking.Reconciliation.Contracts
 └─ Hosts/                      processos executáveis
-   ├─ CoreBanking.Api          monolito modular (ledger)
+   ├─ CoreBanking.Api          monolito modular (ledger e crédito)
    ├─ CoreBanking.Reconciliation.Service   serviço de conciliação (ADR 0011)
    └─ CoreBanking.RegulatoryReporting.Worker  relatório regulatório, só por HTTP
 tools/
@@ -323,17 +459,18 @@ tests/
 ├─ CoreBanking.Ledger.Domain.Tests           testes unitários do domínio
 ├─ CoreBanking.Ledger.Application.Tests      testes dos handlers, com fakes
 ├─ CoreBanking.Ledger.IntegrationTests       testes de integração (API, banco e broker)
+├─ CoreBanking.Credit.Domain.Tests
+├─ CoreBanking.Credit.Application.Tests
+├─ CoreBanking.Credit.IntegrationTests       inclui o reenvio depois de uma resposta perdida
 ├─ CoreBanking.Reconciliation.Domain.Tests
 ├─ CoreBanking.Reconciliation.Application.Tests
 ├─ CoreBanking.Reconciliation.IntegrationTests  inclui o teste de ponta a ponta
-├─ CoreBanking.RegulatoryReporting.Tests
+├─ CoreBanking.RegulatoryReporting.Tests     inclui o ponta a ponta com a API, o SQL Server e o Floci
 ├─ CoreBanking.PortfolioSeeder.Tests
 └─ CoreBanking.StatementGenerator.Tests
 docs/adr/                      decisões de arquitetura
 docs/auditoria/                auditorias técnicas
 ```
-
-O módulo `Credit` e o host `RegulatoryReporting.Worker` entram na fase 3.
 
 Arquivos de raiz que valem para toda a solution:
 
@@ -355,6 +492,7 @@ Arquivos de raiz que valem para toda a solution:
 - [0009 — Período inicial do calendário contábil](docs/adr/0009-periodo-inicial-do-calendario-contabil.md)
 - [0010 — Mensageria com RabbitMQ.Client e entrega pelo menos uma vez](docs/adr/0010-mensageria-com-rabbitmq-client.md)
 - [0011 — Extração da conciliação para um serviço próprio](docs/adr/0011-extracao-da-conciliacao-para-servico-proprio.md)
+- [0012 — Integração do Credit com o Ledger por chave de idempotência, sem transação compartilhada](docs/adr/0012-integracao-credit-ledger-por-idempotencia.md)
 
 ## Auditoria técnica
 

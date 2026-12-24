@@ -169,7 +169,7 @@ Também ficou como está, por ser anterior à fase 3: se a liberação da trava 
 ### Decisões documentadas (não são bugs)
 
 - **Sem autenticação.** Qualquer um pode fechar um período (sem volta), estornar lançamentos e listar CPF e nome de todos os clientes pelo `GET /loans`. Não objetivo da especificação, como nas fases anteriores.
-- **Divergência depois de estornar uma concessão ou um pagamento.** O ledger não conhece contratos, e o relatório recusa o mês com `position.ledger_mismatch`. Documentado no ADR da integração do Credit com o Ledger.
+- **Divergência depois de estornar uma concessão ou um pagamento.** O ledger não conhece contratos, e o relatório recusa o mês com `position.ledger_mismatch`. Documentado no [ADR 0012](../adr/0012-integracao-credit-ledger-por-idempotencia.md).
 - **Sem conformidade com o Documento 3040.** O XML é uma versão didática.
 
 ---
