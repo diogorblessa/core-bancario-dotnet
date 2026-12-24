@@ -35,7 +35,7 @@
 
 ## Status das correções
 
-Todos os bugs foram corrigidos, cada um com um teste que reproduzia o defeito antes da correção. Das dívidas técnicas, as duas que cabiam na fase 1 foram resolvidas. As demais estão no plano da fase em que passam a importar.
+Todos os bugs foram corrigidos, cada um com um teste que reproduzia o defeito antes da correção. Das dívidas técnicas, as duas que cabiam na fase 1 foram resolvidas. As demais foram para a fase em que passam a importar, e o status abaixo mostra as que já foram resolvidas depois.
 
 | ID | Status | O que mudou | Teste |
 |---|---|---|---|
@@ -49,7 +49,7 @@ Todos os bugs foram corrigidos, cada um com um teste que reproduzia o defeito an
 
 | ID | Status |
 |---|---|
-| DEBT-001 | Planejado: antes da fase 3, quando o módulo de crédito passa a chamar o Ledger dentro do processo. |
+| DEBT-001 | **Resolvido** no início da fase 3, antes do módulo de crédito. O `IdempotentExecutor` (trava da chave, replay, operação e registro da chave no mesmo commit, com até 3 tentativas) saiu do host para o `Ledger.Infrastructure` e não conhece `HttpContext`. O `HandlerRunner` da API virou um adaptador: lê o header e escreve a resposta. O serviço de lançamento usado pelo Credit (`ILedgerPostingService`) passa pelo mesmo executor ([ADR 0012](../adr/0012-integracao-credit-ledger-por-idempotencia.md)). Os testes HTTP de idempotência, concorrência e logs passaram sem mudança. Testes: `ModuleBoundaryTests.ApiErrorHandling_DoesNotUseLedgerPersistence` (falhava enquanto o host usava o `LedgerDbContext`), `IdempotentExecutorTests`. |
 | DEBT-002 | **Resolvido.** Logs com `[LoggerMessage]`, em JSON e com escopos. A chave de idempotência é um escopo de toda a operação, então o log do lançamento (`JournalEntryId`) sai junto da chave, do `RequestId` e do `TraceId`. O mesmo `TraceId` volta ao cliente no `traceId` de qualquer ProblemDetails. Commit, replay, conflito e rejeição (com o `code`) são registrados. Testes: `LoggingTests`. |
 | DEBT-003 | **Resolvido** na fase 2, antes do relay. Uma migration adiciona `Sequence` (`bigint IDENTITY`), `Attempts`, `LastError` e o índice filtrado `IX_OutboxMessages_Pending` (`WHERE [ProcessedAt] IS NULL`), e renomeia o `Type` das mensagens antigas para `ledger.journal_entry_posted.v1`. Uma precisão sobre a refatoração proposta: o `IDENTITY` também é atribuído antes do commit, então uma marca d'água por sequência pularia mensagens do mesmo jeito. O que impede a perda é o relay ler as pendentes (`ProcessedAt IS NULL`), sem marca d'água. A sequência dá uma ordem sem empates e que não depende do relógio, mas a ordem de publicação entre transações concorrentes continua sem garantia, por isso o evento é autocontido (o estorno leva a referência externa do original). Testes: `OutboxTests`. |
 | DEBT-004 | **Resolvido** na fase 2, com medição em 200 mil partidas registrada no [ADR 0006](../adr/0006-saldo-armazenado-so-em-contas-de-cliente.md) (seção "Índices de leitura"). A migration `AddLedgerReadIndexes` cria `Postings(AccountId) INCLUDE (Id, Side, Amount, JournalEntryId)` e `JournalEntries(BookingDate) INCLUDE (Id, RecordedAt, ExternalReference)`. O candidato da auditoria sem `INCLUDE` na data foi medido e o otimizador não o usou. As tabelas continuam heaps: trocar a chave clusterizada exige escolher uma chave sequencial e fica fora do escopo. A medição também achou um *parameter sniffing* no extrato da conta de liquidação, registrado no ADR como ponto aberto. |
