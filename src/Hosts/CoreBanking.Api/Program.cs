@@ -1,13 +1,16 @@
+using System.Reflection;
 using System.Text.Json.Serialization;
 
 using CoreBanking.Api.Endpoints;
 using CoreBanking.Api.ErrorHandling;
 using CoreBanking.Api.Json;
+using CoreBanking.Api.OpenApi;
 using CoreBanking.Credit.Infrastructure;
 using CoreBanking.Ledger.Infrastructure;
 using CoreBanking.Ledger.Infrastructure.Persistence;
 
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -46,6 +49,14 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
     options.SerializerOptions.Converters.Add(new TwoDecimalPlacesConverter());
 });
+builder.Services.AddOpenApi(options => options.AddSchemaTransformer<ContractSchemaTransformer>());
+
+// The build starts this program to write the document (Microsoft.Extensions.ApiDescription.Server). Without this, the
+// outbox relay and the other background services would run during the build.
+if (Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider")
+{
+    builder.Services.RemoveAll<IHostedService>();
+}
 
 var app = builder.Build();
 
@@ -70,5 +81,12 @@ app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false }
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 app.MapLedgerEndpoints();
 app.MapCreditEndpoints();
+
+// Off by default: on in the compose and in Development.
+if (app.Configuration.GetValue<bool>("OpenApi:Enabled"))
+{
+    app.MapOpenApi();
+    app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "CoreBanking.Api"));
+}
 
 app.Run();

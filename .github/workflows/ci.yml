@@ -31,6 +31,11 @@ jobs:
       - name: Build
         run: dotnet build --no-restore -c Release
 
+      # The build rewrites openapi/, the source of the frontend's types. A difference means the API changed and the
+      # new document was not committed.
+      - name: Check OpenAPI documents
+        run: git diff --exit-code openapi/
+
       - name: Test
         run: dotnet test --no-build -c Release
 

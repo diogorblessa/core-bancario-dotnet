@@ -181,6 +181,19 @@ Os erros de requisição e de negócio saem como ProblemDetails ([RFC 9457](http
 
 Os logs da API saem em JSON no console (`docker compose logs api`). O `TraceId` de cada linha de log é o trecho do meio do `traceId` da resposta (`544de755…` no exemplo), então um erro devolvido ao cliente leva direto às linhas de log daquela requisição. As escritas também registram a `IdempotencyKey`. O serviço de conciliação loga no mesmo formato (`docker compose logs reconciliation`), e cada mensagem que vai para a DLQ gera uma linha `Error`.
 
+### Documentação da API
+
+As duas APIs publicam o próprio contrato em OpenAPI 3.1, gerado do código. Com o `docker compose up` rodando:
+
+| API | Swagger UI | Documento |
+|---|---|---|
+| `CoreBanking.Api` | `http://localhost:8080/swagger` | `http://localhost:8080/openapi/v1.json` |
+| `CoreBanking.Reconciliation.Service` | `http://localhost:8082/swagger` | `http://localhost:8082/openapi/v1.json` |
+
+- **Ligada por configuração:** `OpenApi:Enabled` é `true` no compose e em Development. Sem ela, as duas rotas respondem `404`.
+- **Versionada:** cada build grava os documentos em [`openapi/`](openapi/). O CI compila e falha se o resultado for diferente do que está no Git. Quem muda uma rota ou um tipo de resposta commita o documento novo no mesmo PR.
+- **O que o gerador não vê é declarado no código:** o tipo de resposta das escritas, o header `Idempotency-Key`, o `code` do ProblemDetails e os valores com 2 casas decimais. Testes conferem cada um no documento.
+
 ## Conciliação
 
 O ledger publica cada lançamento no RabbitMQ, e o serviço de conciliação guarda os que passam pela conta de liquidação (`1.1.2`): depósitos, saques e os estornos deles. O banco envia o extrato de uma data em CSV, e o serviço casa cada linha com um lançamento pela referência externa e pelo valor.
@@ -498,6 +511,7 @@ tests/
 └─ CoreBanking.Testing                       o init.sql do banco e os logins, para as fixtures
 db/                            imagem do db-init e o script que cria databases e logins
 scripts/                       verificação do CI: imagens e Actions fixadas
+openapi/                       contrato das duas APIs, gerado no build e conferido no CI
 docs/adr/                      decisões de arquitetura
 docs/auditoria/                auditorias técnicas
 ```

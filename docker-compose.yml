@@ -108,6 +108,8 @@ services:
       ConnectionStrings__Credit: *ledger-api-connection
       # No depends_on for rabbitmq: the API starts without the broker and the relay retries every second.
       ConnectionStrings__RabbitMq: *rabbitmq-connection
+      # Swagger UI in /swagger and the document in /openapi/v1.json.
+      OpenApi__Enabled: "true"
     ports:
       - "127.0.0.1:8080:8080"
     # The image has no curl: bash opens the connection and writes the request by hand. Healthy once /health/ready
@@ -156,6 +158,7 @@ services:
       ConnectionStrings__Reconciliation: *reconciliation-service-connection
       # No depends_on for rabbitmq either: the consumer retries the connection every 5 seconds.
       ConnectionStrings__RabbitMq: *rabbitmq-connection
+      OpenApi__Enabled: "true"
     ports:
       - "127.0.0.1:8082:8080"
     depends_on:
