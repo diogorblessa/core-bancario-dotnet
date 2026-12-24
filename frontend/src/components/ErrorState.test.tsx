@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react"
-import { expect, test } from "vitest"
+import userEvent from "@testing-library/user-event"
+import { expect, test, vi } from "vitest"
 import { ApiError } from "@/api/apiError"
 import { ErrorState } from "./ErrorState"
 
@@ -43,4 +44,27 @@ test("the trace id is shown when there is one", () => {
   expect(screen.getByRole("alert")).toHaveTextContent(
     "Código de rastreio: 00-abc-01"
   )
+})
+
+test.each([
+  ["the network", new TypeError("Failed to fetch")],
+  ["the server", new ApiError(503, null, null)],
+])("a failure of %s can be tried again", async (_, error) => {
+  const onRetry = vi.fn()
+  render(<ErrorState error={error} onRetry={onRetry} />)
+
+  await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }))
+
+  expect(onRetry).toHaveBeenCalledOnce()
+})
+
+test("a refusal has no retry: the answer would be the same", () => {
+  render(
+    <ErrorState
+      error={new ApiError(403, "auth.forbidden", null)}
+      onRetry={vi.fn()}
+    />
+  )
+
+  expect(screen.queryByRole("button")).not.toBeInTheDocument()
 })
