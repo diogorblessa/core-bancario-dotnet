@@ -262,6 +262,7 @@ Com o `docker compose up` rodando, abra `http://localhost:3000` e entre com um d
 - **Papel na tela é conveniência.** Quem decide é a API, que confere o papel no token a cada chamada.
 - **Tipos gerados do contrato:** `npm run generate:api` cria os tipos TypeScript a partir de [`openapi/`](openapi/). O CI gera de novo e falha se o resultado for diferente do que está no Git.
 - **Nenhum endereço no build:** a aplicação lê `/config.json` ao abrir. No container, o arquivo é escrito na subida a partir das variáveis `OIDC_AUTHORITY`, `OIDC_CLIENT_ID`, `LEDGER_API_URL` e `RECONCILIATION_API_URL`; se faltar uma, o container não sobe.
+- **CORS:** a página e as APIs têm origens diferentes, então cada API libera as origens da lista `Cors:AllowedOrigins`. No compose, são o frontend (`http://localhost:3000`) e o servidor de desenvolvimento (`http://localhost:5173`). Sem a lista, nenhuma outra origem lê a API pelo navegador. Isso protege quem usa o navegador, não a API: o que protege a API é o token.
 - **Direção visual:** cores, fontes, espaços e regras estão no [`DESIGN.md`](DESIGN.md); para quem é e o que a aplicação faz, no [`PRODUCT.md`](PRODUCT.md).
 
 Para desenvolver, com o compose rodando e recarga a cada mudança em `http://localhost:5173`:

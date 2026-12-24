@@ -6,6 +6,7 @@ using CoreBanking.Api.ErrorHandling;
 using CoreBanking.Api.Json;
 using CoreBanking.Credit.Infrastructure;
 using CoreBanking.Hosting.Auth;
+using CoreBanking.Hosting.Cors;
 using CoreBanking.Hosting.OpenApi;
 using CoreBanking.Ledger.Infrastructure;
 using CoreBanking.Ledger.Infrastructure.Persistence;
@@ -22,6 +23,7 @@ builder.Services.AddLedgerModule(builder.Configuration);
 builder.Services.AddCreditModule(builder.Configuration);
 builder.Services.AddSingleton<HandlerRunner>();
 builder.Services.AddCoreBankingAuth(builder.Configuration);
+builder.Services.AddCoreBankingCors(builder.Configuration);
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
 {
     // Authentication, authorization and routing reject these before any endpoint runs and set only the status;
@@ -88,6 +90,8 @@ if (app.Configuration.GetValue<bool>("OpenApi:Enabled"))
     });
 }
 
+// Before the authentication: the browser sends the preflight without a token.
+app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseUserLogScope();

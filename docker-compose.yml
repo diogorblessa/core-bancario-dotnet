@@ -20,6 +20,11 @@ x-auth: &auth
   Auth__MetadataAddress: http://keycloak:8080/realms/core-banking/.well-known/openid-configuration
   Auth__RequireHttpsMetadata: "false"
 
+# The pages that may call the APIs from the browser: the frontend service and Vite's development server.
+x-cors: &cors
+  Cors__AllowedOrigins__0: http://localhost:3000
+  Cors__AllowedOrigins__1: http://localhost:5173
+
 services:
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901
@@ -113,7 +118,7 @@ services:
       target: runtime
     environment:
       # No depends_on for keycloak: the API starts without it and downloads the keys on the first token.
-      <<: *auth
+      <<: [*auth, *cors]
       ConnectionStrings__Ledger: *ledger-api-connection
       ConnectionStrings__Credit: *ledger-api-connection
       # No depends_on for rabbitmq: the API starts without the broker and the relay retries every second.
@@ -165,7 +170,7 @@ services:
       dockerfile: src/Hosts/CoreBanking.Reconciliation.Service/Dockerfile
       target: runtime
     environment:
-      <<: *auth
+      <<: [*auth, *cors]
       ConnectionStrings__Reconciliation: *reconciliation-service-connection
       # No depends_on for rabbitmq either: the consumer retries the connection every 5 seconds.
       ConnectionStrings__RabbitMq: *rabbitmq-connection
