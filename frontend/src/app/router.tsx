@@ -6,6 +6,7 @@ import {
   type RouteObject,
 } from "react-router"
 import { ErrorState } from "@/components/ErrorState"
+import { ReconciliationPage } from "@/features/reconciliation/ReconciliationPage"
 import { AppShell } from "./AppShell"
 import { Page } from "./Page"
 
@@ -19,7 +20,7 @@ export const routes: RouteObject[] = [
           { index: true, element: <Navigate to="/conciliacao" replace /> },
           {
             path: "conciliacao",
-            element: <PendingScreen title="Conciliação" />,
+            element: <ReconciliationPage />,
           },
           {
             path: "saldo-e-extrato",

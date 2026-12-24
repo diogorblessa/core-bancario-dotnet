@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import { formatBRL, formatDate, formatDateTime } from "./format"
+import { formatAmount, formatBRL, formatDate, formatDateTime } from "./format"
 
 // U+00A0 (no-break space) after "R$" and U+2212 (minus sign), written as escapes because they look like others.
 describe("formatBRL", () => {
@@ -22,6 +22,11 @@ describe("formatBRL", () => {
   test("signed zero has no sign", () => {
     expect(formatBRL(0, { signed: true })).toBe("R$\u00a00,00")
   })
+})
+
+test("formatAmount shows a dash when the side has no amount", () => {
+  expect(formatAmount(1250)).toBe("R$\u00a01.250,00")
+  expect(formatAmount(null)).toBe("—")
 })
 
 describe("dates", () => {
