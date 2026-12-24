@@ -146,6 +146,7 @@ Uma tag de imagem (`2025-latest`, `10.0`) ou de Action (`@v4`) pode passar a apo
 - O [Dependabot](.github/dependabot.yml) abre toda semana PRs que atualizam a tag e o digest juntos, para os pacotes NuGet e npm, as imagens dos Dockerfiles e do compose e as Actions.
 - A exceção é a CU do SQL Server. O Dependabot lê `-CU11-GDR1-ubuntu-24.04` como sufixo e não compara CUs, então só atualiza o digest se a Microsoft republicar a mesma tag. A troca de CU é manual, no `docker-compose.yml`, no `db/Dockerfile` e nas fixtures, no mesmo PR.
 - O projeto segue no .NET 10 LTS ([ADR 0004](docs/adr/0004-dotnet-10-lts-como-plataforma.md)): as imagens `dotnet/*` e os pacotes `Microsoft.AspNetCore.*`, `Microsoft.Bcl.*`, `Microsoft.EntityFrameworkCore*`, `Microsoft.Extensions.*` e o `dotnet-ef` recebem só versões de correção e menores, nunca um major novo. Cada um desses conjuntos chega num PR só, porque as versões saem juntas.
+- No frontend, duas trocas também são manuais: um major do TypeScript, que depende do suporte do `typescript-eslint`, e a linha estável do nginx (hoje a 1.30), porque o Dependabot não a distingue da linha de desenvolvimento.
 - As fixtures de teste (Testcontainers) usam as mesmas imagens do compose. O Dependabot não lê C#, então quem aceita um PR que muda uma imagem do compose atualiza a fixture no mesmo PR. O script confere que cada imagem das fixtures, e a do `db/Dockerfile`, é igual à do compose.
 
 Testes:
