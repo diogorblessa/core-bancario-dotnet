@@ -69,6 +69,7 @@ services:
       CORE_BANKING_API_PASSWORD: ${CORE_BANKING_API_PASSWORD:-Ledger_Data_Dev_2026!}
       RECONCILIATION_MIGRATOR_PASSWORD: ${RECONCILIATION_MIGRATOR_PASSWORD:-Matching_Schema_Dev_2026!}
       RECONCILIATION_SERVICE_PASSWORD: ${RECONCILIATION_SERVICE_PASSWORD:-Matching_Data_Dev_2026!}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-Identity_Dev_2026!}
     depends_on:
       sqlserver:
         condition: service_healthy
@@ -165,6 +166,49 @@ services:
       sqlserver:
         condition: service_healthy
       reconciliation-migrator:
+        condition: service_completed_successfully
+
+  # The identity provider (OIDC), with the core-banking realm of keycloak/core-banking-realm.json. The realm is imported
+  # only when it does not exist yet, so the client secrets and user passwords below count on the first start only.
+  keycloak:
+    build: ./keycloak
+    environment:
+      KC_DB_URL: jdbc:sqlserver://sqlserver:1433;databaseName=keycloak;encrypt=true;trustServerCertificate=true;sendStringParametersAsUnicode=false
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-Identity_Dev_2026!}
+      # The issuer (iss) of every token is this public address, also for the containers, which call keycloak:8080: only
+      # the backchannel addresses (token, keys) follow the address of the request.
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-Keycloak_Admin_Dev_2026}
+      # The placeholders of the realm file. PUBLIC_WEB_ORIGIN is where the frontend is served.
+      PUBLIC_WEB_ORIGIN: http://localhost:3000
+      CORE_BANKING_OPERATIONS_CLIENT_SECRET: ${CORE_BANKING_OPERATIONS_CLIENT_SECRET:-operations-dev-secret-2026}
+      REGULATORY_REPORTING_WORKER_CLIENT_SECRET: ${REGULATORY_REPORTING_WORKER_CLIENT_SECRET:-reporting-dev-secret-2026}
+      ANA_LIMA_PASSWORD: ${ANA_LIMA_PASSWORD:-Ana_Dev_2026}
+      BRUNO_COSTA_PASSWORD: ${BRUNO_COSTA_PASSWORD:-Bruno_Dev_2026}
+    ports:
+      - "127.0.0.1:8180:8080"
+    # The JVM sizes its heap from the container's memory (70%); without a limit, from the whole machine's.
+    mem_limit: 1g
+    # Health answers on the management port, 9000, which is not published. No curl in this image either.
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/localhost/9000
+          && printf 'GET /health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3
+          && head -1 <&3 | grep -q ' 200 '
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 60s
+    depends_on:
+      db-init:
         condition: service_completed_successfully
 
   # AWS emulator (S3) for the regulatory reports. "persistent" writes every change to the volume; the default,

@@ -63,6 +63,7 @@ docker compose up
 - A API sobe em `http://localhost:8080`. Health check em `http://localhost:8080/health`.
 - O serviço de conciliação sobe em `http://localhost:8082`, com database própria ([ADR 0011](docs/adr/0011-extracao-da-conciliacao-para-servico-proprio.md)). Health check em `http://localhost:8082/health`.
 - O SQL Server fica em `localhost:1433`. O `sa` fica com o serviço `db-init`, que roda a cada subida e cria as databases e os logins, e com o healthcheck do próprio SQL Server. Cada serviço conecta com o próprio login (ver [Logins do banco](#logins-do-banco)). As senhas padrão de desenvolvimento estão em [`.env.example`](.env.example). Para trocar, copie o arquivo para `.env`.
+- O Keycloak, que emite os tokens de login, fica em `http://localhost:8180`. Ver [Login local](#login-local).
 - O RabbitMQ fica em `localhost:5672`, e o painel de gestão em `http://localhost:15672`. Usuário e senha padrão também estão no [`.env.example`](.env.example).
 - O Floci, emulador do S3, fica em `http://localhost:4566`, com o bucket `regulatory-reports` já criado. Ele aceita qualquer credencial não vazia, por exemplo `test`/`test`.
 - O worker do relatório regulatório roda agendado, sem porta. Ver [Relatório regulatório](#relatório-regulatório).
@@ -70,7 +71,7 @@ docker compose up
 
 ### Logins do banco
 
-Cada database tem dois logins: o do migrator, que altera o schema, e o da aplicação, que só lê e grava dados.
+Cada database do sistema tem dois logins: o do migrator, que altera o schema, e o da aplicação, que só lê e grava dados. O Keycloak tem um só, porque ele mesmo cria e migra as próprias tabelas.
 
 | Login | Database | Permissão |
 |---|---|---|
@@ -78,10 +79,37 @@ Cada database tem dois logins: o do migrator, que altera o schema, e o da aplica
 | `core_banking_api` | `CoreBanking` | Lê e grava nos schemas `ledger` e `credit`. Não altera nem apaga lançamentos e partidas |
 | `reconciliation_migrator` | `CoreBankingReconciliation` | `db_owner` da database, para as migrations da conciliação |
 | `reconciliation_service` | `CoreBankingReconciliation` | Lê e grava no schema `reconciliation` |
+| `keycloak` | `keycloak` | `db_owner` da database, sem acesso às outras duas |
 
 - As permissões ficam em papéis de banco (`ledger_writer`, `credit_writer` e `reconciliation_writer`), e o `GRANT` e o `DENY` de cada papel vêm das migrations. O `db-init` ([`db/init/init.sql`](db/init/init.sql)) cria as databases, os logins, os usuários e os papéis que faltarem, e coloca cada usuário no seu papel. Assim as mesmas migrations valem em outro ambiente, com outros logins e senhas.
 - No ledger, o `DENY UPDATE, DELETE` em `JournalEntries` e `Postings` vence a permissão do schema. Um lançamento gravado não muda: uma correção é um estorno. Fora dessas duas tabelas, a API só apaga as chaves de idempotência vencidas.
 - Nos três schemas, o login da aplicação também não grava no `__EFMigrationsHistory`, onde o migrator registra as migrations que já aplicou: apagar uma linha quebraria o próximo deploy, e inserir uma faria o migrator pular uma migration.
+
+### Login local
+
+O [Keycloak](https://www.keycloak.org/) é o servidor de identidade (OpenID Connect). O compose sobe com o realm `core-banking` pronto, a partir de [`keycloak/core-banking-realm.json`](keycloak/core-banking-realm.json). **As APIs ainda não conferem o token:** por enquanto, só o provedor está no ar.
+
+| Usuário | Senha | Papel |
+|---|---|---|
+| `ana.lima` | `Ana_Dev_2026` | `analyst`: lê |
+| `bruno.costa` | `Bruno_Dev_2026` | `supervisor`: lê, fecha períodos e baixa relatórios |
+
+| Cliente | Tipo | Papéis possíveis no token | Audiências |
+|---|---|---|---|
+| `core-banking-web` | Público, Authorization Code com PKCE obrigatório | `analyst`, `supervisor` | `core-banking-api`, `reconciliation-service` |
+| `core-banking-operations` | Máquina, client credentials | `operator`, `supervisor` | `core-banking-api`, `reconciliation-service` |
+| `regulatory-reporting-worker` | Máquina, client credentials | `reporting` | `core-banking-api` |
+
+- **As senhas e os segredos são fictícios e públicos.** Só valem neste compose, com as portas no `127.0.0.1`. Todos estão no [`.env.example`](.env.example), inclusive o do console de administração (`http://localhost:8180/admin`, usuário `admin`).
+- **O realm só é importado quando ainda não existe.** Uma mudança no arquivo do realm, nos segredos ou nas senhas pede `docker compose down -v`, que apaga também os dados do ledger e da conciliação.
+- O access token vale 5 minutos, e a sessão ociosa, 30. Os papéis vêm no claim `roles`.
+- O emissor (`iss`) é sempre `http://localhost:8180/realms/core-banking`, inclusive para os containers, que pedem o token em `http://keycloak:8080`. O CI pede um token pelos dois endereços e confere `iss`, `aud`, `azp` e `roles`.
+
+Um token de máquina:
+
+```bash
+curl -d grant_type=client_credentials -d client_id=core-banking-operations -d client_secret=operations-dev-secret-2026 http://localhost:8180/realms/core-banking/protocol/openid-connect/token
+```
 
 ### Imagens e Actions fixadas
 
@@ -460,7 +488,7 @@ Os códigos `entry.unbalanced`, `entry.too_few_postings`, `posting.invalid_side`
 
 ### Limitações conhecidas
 
-- **Sem autenticação:** a API não tem login nem permissões, por decisão do projeto. Quem alcança a porta fecha períodos (sem volta), estorna lançamentos e lista o CPF e o nome de todos os clientes no `GET /loans`. Por isso as portas do compose ficam só no `127.0.0.1`.
+- **Sem autenticação:** as APIs ainda não pedem login nem conferem permissões. O Keycloak já sobe no compose, mas nenhuma rota exige o token. Quem alcança a porta fecha períodos (sem volta), estorna lançamentos e lista o CPF e o nome de todos os clientes no `GET /loans`. Por isso as portas do compose ficam só no `127.0.0.1`.
 - **Saldo histórico com lançamento retroativo:** a regra "a conta de cliente não fica negativa" é conferida contra o saldo atual, não em cada data desde a data contábil. Exemplo: um depósito de 100,00 hoje seguido de um saque de 100,00 com data de dez dias atrás é aceito. O saldo atual fica zero, mas o saldo consultado com `asOf` entre as duas datas aparece negativo. Conferir cada data exigiria recalcular o histórico com bloqueio a cada lançamento retroativo.
 - **Um relay por instância da API:** duas instâncias publicariam as mesmas mensagens. O inbox da conciliação absorve as cópias, mas o tráfego dobra ([ADR 0010](docs/adr/0010-mensageria-com-rabbitmq-client.md)).
 - **RabbitMQ de um nó só, com filas `classic` e um usuário para os dois serviços.** O que mudaria em produção está no ADR 0010.
@@ -510,6 +538,7 @@ tests/
 ├─ CoreBanking.StatementGenerator.Tests
 └─ CoreBanking.Testing                       o init.sql do banco e os logins, para as fixtures
 db/                            imagem do db-init e o script que cria databases e logins
+keycloak/                      imagem do Keycloak e o realm de demonstração
 scripts/                       verificação do CI: imagens e Actions fixadas
 openapi/                       contrato das duas APIs, gerado no build e conferido no CI
 docs/adr/                      decisões de arquitetura

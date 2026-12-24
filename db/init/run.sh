@@ -12,4 +12,5 @@ exec /opt/mssql-tools18/bin/sqlcmd \
        CoreBankingMigratorPassword="$CORE_BANKING_MIGRATOR_PASSWORD" \
        CoreBankingApiPassword="$CORE_BANKING_API_PASSWORD" \
        ReconciliationMigratorPassword="$RECONCILIATION_MIGRATOR_PASSWORD" \
-       ReconciliationServicePassword="$RECONCILIATION_SERVICE_PASSWORD"
+       ReconciliationServicePassword="$RECONCILIATION_SERVICE_PASSWORD" \
+       KeycloakPassword="$KEYCLOAK_DB_PASSWORD"

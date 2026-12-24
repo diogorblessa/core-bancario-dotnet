@@ -1,0 +1,271 @@
+{
+  "realm": "core-banking",
+  "displayName": "Core Bancário",
+  "enabled": true,
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "pt-BR"
+  ],
+  "defaultLocale": "pt-BR",
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "roles": {
+    "realm": [
+      {
+        "name": "analyst",
+        "description": "Lê conciliação, saldos, períodos e relatórios"
+      },
+      {
+        "name": "supervisor",
+        "description": "Lê tudo, fecha períodos e baixa relatórios"
+      },
+      {
+        "name": "operator",
+        "description": "Grava lançamentos, contratos e extratos (clientes de máquina)"
+      },
+      {
+        "name": "reporting",
+        "description": "Lê os contratos com CPF para o relatório regulatório (worker)"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "core-banking-web",
+      "name": "Core Bancário",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [
+        "${PUBLIC_WEB_ORIGIN}/*",
+        "http://localhost:5173/*",
+        "http://localhost:8080/swagger/oauth2-redirect.html",
+        "http://localhost:8082/swagger/oauth2-redirect.html"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "+"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "profile"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "true"
+          }
+        },
+        {
+          "name": "audience core-banking-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "core-banking-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "audience reconciliation-service",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "reconciliation-service",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "core-banking-operations",
+      "name": "Operações",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${CORE_BANKING_OPERATIONS_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "basic",
+        "profile"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "audience core-banking-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "core-banking-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "audience reconciliation-service",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "reconciliation-service",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "regulatory-reporting-worker",
+      "name": "Worker do relatório regulatório",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${REGULATORY_REPORTING_WORKER_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "basic",
+        "profile"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "audience core-banking-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "core-banking-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "scopeMappings": [
+    {
+      "client": "core-banking-web",
+      "roles": [
+        "analyst",
+        "supervisor"
+      ]
+    },
+    {
+      "client": "core-banking-operations",
+      "roles": [
+        "operator",
+        "supervisor"
+      ]
+    },
+    {
+      "client": "regulatory-reporting-worker",
+      "roles": [
+        "reporting"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "ana.lima",
+      "firstName": "Ana",
+      "lastName": "Lima",
+      "email": "ana.lima@example.com",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${ANA_LIMA_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-core-banking",
+        "analyst"
+      ]
+    },
+    {
+      "username": "bruno.costa",
+      "firstName": "Bruno",
+      "lastName": "Costa",
+      "email": "bruno.costa@example.com",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${BRUNO_COSTA_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-core-banking",
+        "supervisor"
+      ]
+    },
+    {
+      "username": "service-account-core-banking-operations",
+      "serviceAccountClientId": "core-banking-operations",
+      "enabled": true,
+      "realmRoles": [
+        "operator",
+        "supervisor"
+      ]
+    },
+    {
+      "username": "service-account-regulatory-reporting-worker",
+      "serviceAccountClientId": "regulatory-reporting-worker",
+      "enabled": true,
+      "realmRoles": [
+        "reporting"
+      ]
+    }
+  ]
+}

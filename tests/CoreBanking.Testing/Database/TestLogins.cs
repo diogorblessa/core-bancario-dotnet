@@ -15,12 +15,18 @@ public static class TestLogins
 
     public const string ReconciliationService = "reconciliation_service";
 
+    public const string Keycloak = "keycloak";
+
+    // Keycloak's database. Its name is fixed in init.sql, because nothing in the tests uses another one.
+    public const string KeycloakDatabase = "keycloak";
+
     private static readonly Dictionary<string, string> Passwords = new()
     {
         [CoreBankingMigrator] = "Test_Ledger_Schema_2026!",
         [CoreBankingApi] = "Test_Ledger_Data_2026!",
         [ReconciliationMigrator] = "Test_Matching_Schema_2026!",
         [ReconciliationService] = "Test_Matching_Data_2026!",
+        [Keycloak] = "Test_Identity_2026!",
     };
 
     // The variables of init.sql. The compose passes the databases CoreBanking and CoreBankingReconciliation.
@@ -33,6 +39,7 @@ public static class TestLogins
             ["CoreBankingApiPassword"] = Passwords[CoreBankingApi],
             ["ReconciliationMigratorPassword"] = Passwords[ReconciliationMigrator],
             ["ReconciliationServicePassword"] = Passwords[ReconciliationService],
+            ["KeycloakPassword"] = Passwords[Keycloak],
         };
 
     // The container's admin connection string, pointed at one database with one of the logins above.
