@@ -1,5 +1,7 @@
 # Weekly update PRs for every pinned dependency. Images keep the tag next to the digest, so Dependabot moves both.
 # The image strings in the test fixtures (C#) are not read by Dependabot: update them together with the compose.
+# The project stays on .NET 10 LTS (ADR 0004): the .NET packages and images get patch and minor updates, never a new
+# major, and each set arrives in one PR, because they ship together.
 version: 2
 updates:
   - package-ecosystem: nuget
@@ -9,6 +11,22 @@ updates:
     commit-message:
       prefix: build
       include: scope
+    ignore:
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "dotnet-ef"
+        update-types: ["version-update:semver-major"]
+    groups:
+      dotnet:
+        patterns:
+          - "Microsoft.AspNetCore.*"
+          - "Microsoft.EntityFrameworkCore*"
+          - "Microsoft.Extensions.*"
+          - "dotnet-ef"
 
   - package-ecosystem: docker
     directories:
@@ -21,6 +39,13 @@ updates:
     commit-message:
       prefix: build
       include: scope
+    ignore:
+      - dependency-name: "dotnet/*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      dotnet-images:
+        patterns:
+          - "dotnet/*"
 
   - package-ecosystem: docker-compose
     directory: /
