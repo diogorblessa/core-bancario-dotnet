@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.TestHost;
 
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 using Testcontainers.MsSql;
@@ -64,6 +65,12 @@ public sealed class CreditFixture : IAsyncLifetime
         (_unavailableLedgerApi ??= Api.WithWebHostBuilder(builder => builder.ConfigureTestServices(
             services => services.AddScoped<ILedgerPostingService, UnavailableLedger>())))
         .CreateDefaultClient(new IdempotencyKeyHandler());
+
+    // Another instance of the API with an extra interceptor on the credit DbContext, to make a command fail on purpose.
+    // The caller disposes it.
+    public WebApplicationFactory<Program> WithCreditInterceptor(IInterceptor interceptor) =>
+        Api.WithWebHostBuilder(builder => builder.ConfigureTestServices(
+            services => services.ConfigureDbContext<CreditDbContext>(options => options.AddInterceptors(interceptor))));
 
     public async ValueTask DisposeAsync()
     {

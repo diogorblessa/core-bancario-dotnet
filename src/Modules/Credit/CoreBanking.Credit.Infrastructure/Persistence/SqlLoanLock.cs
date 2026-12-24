@@ -1,5 +1,6 @@
 using CoreBanking.Credit.Application.Abstractions;
 
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoreBanking.Credit.Infrastructure.Persistence;
@@ -9,34 +10,52 @@ namespace CoreBanking.Credit.Infrastructure.Persistence;
 // SQL Server releases it.
 internal sealed class SqlLoanLock(CreditDbContext db) : ILoanLock
 {
+    // Shorter than the 30-second command timeout, so a contract busy for too long is answered with 409, not with a
+    // SqlException.
+    private const int LockTimeoutMs = 10_000;
+
     public async Task<IAsyncDisposable> AcquireAsync(string name, CancellationToken ct)
     {
         // Keeps the same connection, which owns the lock, open until the release.
         await db.Database.OpenConnectionAsync(ct);
+
+        int result;
 
         try
         {
             var results = await db.Database
                 .SqlQuery<int>($"""
                     DECLARE @result int;
-                    EXEC @result = sp_getapplock @Resource = {name}, @LockMode = 'Exclusive', @LockOwner = 'Session';
+                    EXEC @result = sp_getapplock @Resource = {name}, @LockMode = 'Exclusive', @LockOwner = 'Session',
+                        @LockTimeout = {LockTimeoutMs};
                     SELECT @result AS Value;
                     """)
                 .ToListAsync(ct);
-
-            // Below zero: the lock was not granted (timeout, cancellation or deadlock).
-            if (results[0] < 0)
-            {
-                throw new ConcurrencyConflictException();
-            }
+            result = results[0];
         }
         catch
         {
-            await db.Database.CloseConnectionAsync();
+            // The lock may have been granted before the failure.
+            await DiscardConnectionAsync(db);
             throw;
         }
 
+        // Below zero: the lock was not granted (timeout, cancellation or deadlock).
+        if (result < 0)
+        {
+            await db.Database.CloseConnectionAsync();
+            throw new ConcurrencyConflictException();
+        }
+
         return new Releaser(db, name);
+    }
+
+    // Closing returns the connection to the pool, where it keeps its session and the session's locks, until someone
+    // reuses it. After ClearPool the connection is closed for real instead, and SQL Server releases what it held.
+    private static async Task DiscardConnectionAsync(CreditDbContext db)
+    {
+        SqlConnection.ClearPool((SqlConnection)db.Database.GetDbConnection());
+        await db.Database.CloseConnectionAsync();
     }
 
     private sealed class Releaser(CreditDbContext db, string name) : IAsyncDisposable
@@ -50,10 +69,13 @@ internal sealed class SqlLoanLock(CreditDbContext db) : ILoanLock
                 await db.Database.ExecuteSqlAsync(
                     $"EXEC sp_releaseapplock @Resource = {name}, @LockOwner = 'Session'", CancellationToken.None);
             }
-            finally
+            catch
             {
-                await db.Database.CloseConnectionAsync();
+                await DiscardConnectionAsync(db);
+                throw;
             }
+
+            await db.Database.CloseConnectionAsync();
         }
     }
 }
