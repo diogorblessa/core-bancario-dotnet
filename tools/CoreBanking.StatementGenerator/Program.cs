@@ -3,13 +3,16 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 
+using CoreBanking.Auth.Client;
 using CoreBanking.StatementGenerator;
 
-// Usage: --date yyyy-MM-dd [--api http://localhost:8080] [--drop N] [--mismatch N] [--extra N] [--output file.csv]
+// Usage: --date yyyy-MM-dd --client-secret secret [--api http://localhost:8080] [--drop N] [--mismatch N] [--extra N]
+//        [--output file.csv] [--token-url url] [--client-id id]
+// The secret can also come from the variable COREBANKING_CLIENT_SECRET.
 // Exit codes: 0 written, 1 bad arguments or API error, 2 more divergences than entries.
 const string SettlementAccount = "1.1.2";
 const int PageSize = 200;
-string[] knownOptions = ["api", "date", "drop", "mismatch", "extra", "output"];
+string[] knownOptions = ["api", "date", "drop", "mismatch", "extra", "output", "token-url", "client-id", "client-secret"];
 
 var options = new Dictionary<string, string>(StringComparer.Ordinal);
 for (var i = 0; i < args.Length; i += 2)
@@ -50,10 +53,30 @@ if (!Uri.TryCreate(api, UriKind.Absolute, out var apiUri) || apiUri.Scheme is no
     return Fail($"--api must be an http or https URL: {api}");
 }
 
+var tokenUrl = options.GetValueOrDefault("token-url", "http://localhost:8180/realms/core-banking/protocol/openid-connect/token");
+if (!Uri.TryCreate(tokenUrl, UriKind.Absolute, out var tokenUri) || tokenUri.Scheme is not ("http" or "https"))
+{
+    return Fail($"--token-url must be an http or https URL: {tokenUrl}");
+}
+
+// The variable keeps the secret out of the shell history.
+var clientSecret = options.GetValueOrDefault("client-secret") ?? Environment.GetEnvironmentVariable("COREBANKING_CLIENT_SECRET");
+if (string.IsNullOrWhiteSpace(clientSecret))
+{
+    return Fail("--client-secret or the variable COREBANKING_CLIENT_SECRET is required.");
+}
+
+var credentials = new ClientCredentialsOptions
+{
+    TokenEndpoint = tokenUri,
+    ClientId = options.GetValueOrDefault("client-id", "core-banking-operations"),
+    ClientSecret = clientSecret,
+};
+
 List<LedgerEntryDto> entries;
 try
 {
-    entries = await FetchDayAsync(apiUri, date);
+    entries = await FetchDayAsync(apiUri, credentials, date);
 }
 catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
 {
@@ -109,9 +132,14 @@ bool TryCount(string name, out int value)
 }
 
 // Reads every page of the day: a page shorter than PageSize is the last one.
-static async Task<List<LedgerEntryDto>> FetchDayAsync(Uri api, DateOnly date)
+static async Task<List<LedgerEntryDto>> FetchDayAsync(Uri api, ClientCredentialsOptions credentials, DateOnly date)
 {
-    using var http = new HttpClient { BaseAddress = api };
+    using var tokenClient = new HttpClient();
+    using var http = new HttpClient(
+        new ClientCredentialsHandler(credentials, tokenClient, TimeProvider.System) { InnerHandler = new HttpClientHandler() })
+    {
+        BaseAddress = api,
+    };
     var all = new List<LedgerEntryDto>();
     for (var page = 1; ; page++)
     {

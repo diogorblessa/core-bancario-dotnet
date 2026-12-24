@@ -257,6 +257,9 @@ services:
       dockerfile: src/Hosts/CoreBanking.RegulatoryReporting.Worker/Dockerfile
     environment:
       CoreBankingApi__BaseUrl: http://api:8080
+      # The same secret the realm is imported with (keycloak service).
+      Auth__TokenEndpoint: http://keycloak:8080/realms/core-banking/protocol/openid-connect/token
+      Auth__ClientSecret: ${REGULATORY_REPORTING_WORKER_CLIENT_SECRET:-reporting-dev-secret-2026}
       S3__ServiceUrl: http://floci:4566
       S3__ForcePathStyle: "true"
       AWS_ACCESS_KEY_ID: test
@@ -264,6 +267,8 @@ services:
       AWS_REGION: us-east-1
     depends_on:
       api:
+        condition: service_healthy
+      keycloak:
         condition: service_healthy
       floci-init:
         condition: service_completed_successfully
