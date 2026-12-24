@@ -255,7 +255,7 @@ Também vão para a DLQ, sem retry, os eventos recusados por regra de negócio: 
 | 415 | `request.unsupported_media_type` | Corpo sem `Content-Type: application/json` |
 | 409 | `concurrency.conflict` | Conflito de concorrência que persistiu depois das 3 tentativas. No crédito, sem novas tentativas |
 | 422 | `idempotency.key_reuse_mismatch` | Chave já usada com outra requisição |
-| 422 | `customer.name_required`, `customer.name_too_long` | Nome vazio ou com mais de 200 caracteres |
+| 422 | `customer.name_required`, `customer.name_too_long`, `customer.invalid_name` | Nome vazio, com mais de 200 caracteres ou com caractere de controle ou que o XML não aceita |
 | 422 | `customer.document_required`, `customer.invalid_document` | CPF ausente ou com dígito verificador inválido |
 | 422 | `customer.document_already_registered` | CPF já cadastrado |
 | 422 | `money.negative`, `money.invalid_scale` | Valor negativo ou com mais de 2 casas decimais |

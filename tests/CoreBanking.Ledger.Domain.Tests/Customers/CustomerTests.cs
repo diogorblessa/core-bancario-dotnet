@@ -34,4 +34,27 @@ public class CustomerTests
 
         Assert.Equal("customer.name_too_long", ex.Code);
     }
+
+    // Control characters, U+FFFF and half a surrogate pair: none belongs in a name, and the last two cannot go
+    // into the regulatory report's XML at all.
+    [Theory]
+    [InlineData('\u0001')]
+    [InlineData('\t')]
+    [InlineData('\uFFFF')]
+    [InlineData('\uD800')]
+    public void Register_InvalidCharacter_Throws(char invalid)
+    {
+        var ex = Assert.Throws<DomainException>(() => Customer.Register($"Ana{invalid}Teste", Document));
+
+        Assert.Equal("customer.invalid_name", ex.Code);
+    }
+
+    [Fact]
+    public void Register_AccentsAndCharacterOutsideBmp_AreAccepted()
+    {
+        // "𝒜" takes two UTF-16 chars (a surrogate pair): valid as a pair, invalid split.
+        var customer = Customer.Register("Zoë Ñúñez 𝒜", Document);
+
+        Assert.Equal("Zoë Ñúñez 𝒜", customer.Name);
+    }
 }
