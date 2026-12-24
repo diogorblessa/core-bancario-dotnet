@@ -23,7 +23,18 @@ public sealed partial class RunOnceService(
         Environment.ExitCode = 1;
         try
         {
-            var referenceDate = ReferenceDate.Parse(referenceDateText);
+            // Only the parse: an ArgumentException from the job is a failed run, not a bad argument.
+            DateOnly referenceDate;
+            try
+            {
+                referenceDate = ReferenceDate.Parse(referenceDateText);
+            }
+            catch (ArgumentException ex)
+            {
+                LogInvalidReferenceDate(logger, ex.Message);
+
+                return;
+            }
 
             await using var scope = scopes.CreateAsyncScope();
             var outcome = await scope.ServiceProvider.GetRequiredService<ReportJob>().RunAsync(referenceDate, stoppingToken);
@@ -35,10 +46,6 @@ public sealed partial class RunOnceService(
             {
                 await Console.Out.WriteLineAsync(FailureJson(referenceDate, outcome.Errors));
             }
-        }
-        catch (ArgumentException ex)
-        {
-            LogInvalidReferenceDate(logger, ex.Message);
         }
         catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
         {
