@@ -52,7 +52,8 @@ export function ReconciliationPage() {
   const [lastSeen, setLastSeen] = useState<ReconciliationItem | null>(null)
 
   const url = parseReconciliationUrl(search, now)
-  const period = usePeriod(url.date).data
+  const periodQuery = usePeriod(url.date)
+  const period = periodQuery.data
   const list = useReconciliation(url)
   const elsewhere = useReconciliation({
     ...url,
@@ -75,6 +76,13 @@ export function ReconciliationPage() {
   function moveTo(item: ReconciliationItem) {
     setLastSeen(item)
     go(pointAt(item), { replace: true, state: location.state })
+  }
+
+  function retry() {
+    void list.refetch()
+    if (periodQuery.isError) {
+      void periodQuery.refetch()
+    }
   }
 
   function openScreen(item: ReconciliationItem) {
@@ -122,7 +130,7 @@ export function ReconciliationPage() {
     status = `Nenhum extrato recebido para ${formatDate(url.date)}.`
     content = <Nothing>{status}</Nothing>
   } else if (list.error) {
-    content = <ErrorState error={list.error} />
+    content = <ErrorState error={list.error} onRetry={retry} />
   } else if (!view || !items) {
     content = (
       <SideBySide panel={!isNarrow && <DivergenceDetailSkeleton />}>

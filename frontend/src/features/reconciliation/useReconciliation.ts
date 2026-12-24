@@ -84,6 +84,7 @@ export function useReconciliation({
     isMissing:
       ref !== null && items !== undefined && index === -1 && !hasNextPage,
     error: query.data ? null : query.error,
+    refetch: query.refetch,
     hasNextPage,
     isFetchingNextPage: query.isFetchingNextPage,
     fetchNextPage,

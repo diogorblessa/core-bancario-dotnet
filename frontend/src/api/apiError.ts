@@ -25,3 +25,7 @@ export class ApiError extends Error {
     )
   }
 }
+
+/** A refusal (4xx) would be the same the next time. Only a failure of the server or of the network is worth trying again. */
+export const isRefusal = (error: unknown) =>
+  error instanceof ApiError && error.status < 500

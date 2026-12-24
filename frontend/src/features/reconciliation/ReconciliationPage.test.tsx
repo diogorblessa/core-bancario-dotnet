@@ -45,6 +45,10 @@ function open(
         : Response.json(reconciliationAnswer(items, query)),
     "/periods/2026-11": period,
   })
+  return { calls, ...show(search, clients) }
+}
+
+function show(search: string, clients: ReturnType<typeof fakeApi>["clients"]) {
   const router = createMemoryRouter(
     [{ path: "/conciliacao", element: <ReconciliationPage /> }],
     { initialEntries: ["/", `/conciliacao${search}`] }
@@ -54,7 +58,7 @@ function open(
       <RouterProvider router={router} />
     </ApiProvider>
   )
-  return { calls, search: () => router.state.location.search, router }
+  return { search: () => router.state.location.search, router }
 }
 
 // The time is for the hundreds of rows of one test: jsdom is slow to find roles.
@@ -258,6 +262,36 @@ describe("when there is nothing to show", () => {
       await screen.findByText("Nenhum item em Falta no extrato nesta data.")
     ).toBeInTheDocument()
   })
+
+  // The time is for the two retries the screen makes by itself: 1 s and then 2 s.
+  test("after a failure, trying again brings the items and the period", async () => {
+    let isDown = true
+    const { clients } = fakeApi({
+      "/reconciliations": (query) =>
+        isDown
+          ? problem(503, "down")
+          : Response.json(reconciliationAnswer(oneOfEach, query)),
+      "/periods/2026-11": () =>
+        isDown
+          ? problem(503, "down")
+          : Response.json({ period: "2026-11", isClosed: false }),
+    })
+    show("?data=2026-11-20", clients)
+    const retry = await screen.findByRole(
+      "button",
+      { name: "Tentar de novo" },
+      { timeout: 5000 }
+    )
+
+    isDown = false
+    await userEvent.click(retry)
+
+    expect(await panel()).toBeInTheDocument()
+    expect(
+      await screen.findByText(/Período 2026-11 aberto/)
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  }, 10_000)
 
   test("an error shows the trace id", async () => {
     open("?data=2026-11-20", problem(403, "auth.forbidden"))
