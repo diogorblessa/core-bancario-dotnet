@@ -1,5 +1,5 @@
 # Build context: raiz do repositório (ver docker-compose.yml)
-FROM mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:d50f6bd1a60bcc7a16eb0ea542e5663a7ddba5308a35f106c53e5c4465873831 AS build
 WORKDIR /repo
 
 # Restaura primeiro, copiando só os arquivos de projeto, para aproveitar o cache de camadas.
