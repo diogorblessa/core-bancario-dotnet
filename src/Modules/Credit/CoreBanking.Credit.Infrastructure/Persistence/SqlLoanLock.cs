@@ -35,8 +35,8 @@ internal sealed class SqlLoanLock(CreditDbContext db) : ILoanLock
         }
         catch
         {
-            // The lock may have been granted before the failure.
-            await DiscardConnectionAsync(db);
+            // The lock may have been granted before the failure: a cancellation that arrives just after, for instance.
+            await ReleaseIfHeldAsync(db, name);
             throw;
         }
 
@@ -48,6 +48,27 @@ internal sealed class SqlLoanLock(CreditDbContext db) : ILoanLock
         }
 
         return new Releaser(db, name);
+    }
+
+    // On the same connection, so the pool is kept: a cancelled wait is routine. Only if this fails too is the
+    // connection thrown away.
+    private static async Task ReleaseIfHeldAsync(CreditDbContext db, string name)
+    {
+        try
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                IF APPLOCK_MODE('public', {name}, 'Session') <> 'NoLock'
+                    EXEC sp_releaseapplock @Resource = {name}, @LockOwner = 'Session';
+                """, CancellationToken.None);
+        }
+        catch
+        {
+            await DiscardConnectionAsync(db);
+
+            return;
+        }
+
+        await db.Database.CloseConnectionAsync();
     }
 
     // Closing returns the connection to the pool, where it keeps its session and the session's locks, until someone

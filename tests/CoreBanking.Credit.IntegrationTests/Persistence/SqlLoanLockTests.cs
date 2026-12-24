@@ -64,7 +64,54 @@ public sealed class SqlLoanLockTests(CreditFixture fixture)
         Assert.True(await IsFreeAsync(name));
     }
 
+    // A client that gives up while waiting is routine. Before, the cancellation cleared the whole pool, which the
+    // credit module shares with the ledger: every connection in use was thrown away when it closed.
+    [Fact]
+    public async Task Acquire_Cancelled_KeepsTheOtherPooledConnections()
+    {
+        var name = NewName();
+        await using var holder = await OpenProbeAsync();
+        Assert.True(await TryGetLockAsync(holder, name, timeoutMs: 0));
+
+        await using var scope = fixture.CreateScope();
+        var connectionString = scope.ServiceProvider.GetRequiredService<CreditDbContext>().Database.GetConnectionString();
+        // Same pool as the lock's connection, in use by another request while the wait is cancelled.
+        await using var other = new SqlConnection(connectionString);
+        await other.OpenAsync(Ct);
+        var session = await SessionAsync(other);
+
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        await Assert.ThrowsAnyAsync<Exception>(
+            () => scope.ServiceProvider.GetRequiredService<ILoanLock>().AcquireAsync(name, cancel.Token));
+        await other.CloseAsync();
+
+        // Back in the pool, its session stays open. Thrown away, the session ends.
+        await Task.Delay(500, Ct);
+        Assert.True(await SessionExistsAsync(holder, session));
+    }
+
     private static string NewName() => $"loan-lock-test:{Guid.NewGuid()}";
+
+    private static async Task<(int Id, DateTime ConnectTime)> SessionAsync(SqlConnection connection)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT session_id, connect_time FROM sys.dm_exec_connections WHERE session_id = @@SPID";
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        await reader.ReadAsync(Ct);
+
+        return (reader.GetInt32(0), reader.GetDateTime(1));
+    }
+
+    private static async Task<bool> SessionExistsAsync(SqlConnection connection, (int Id, DateTime ConnectTime) session)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT COUNT(*) FROM sys.dm_exec_connections WHERE session_id = @id AND connect_time = @connectTime";
+        command.Parameters.AddWithValue("@id", session.Id);
+        command.Parameters.AddWithValue("@connectTime", session.ConnectTime);
+
+        return (int)(await command.ExecuteScalarAsync(Ct))! == 1;
+    }
 
     private async Task<bool> IsFreeAsync(string name)
     {
