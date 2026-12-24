@@ -109,6 +109,36 @@ public class ReportValidatorTests
         Assert.Contains(Ana.ToString(), error.Message);
     }
 
+    // The total is the contracts' outstanding; the buckets come from each contract's installments. If the API ever
+    // split them wrong, the file would show buckets that do not add up to the total.
+    [Fact]
+    public void TotalDiffersFromBuckets_ReturnsTotalMismatchWithCustomerId()
+    {
+        var ana = Position(Ana, "52998224725", upTo90: 100.00m, over90: 200.00m, overdue: 0m) with { Total = 300.01m };
+
+        var error = Assert.Single(ReportValidator.Validate(Input(ledgerBalance: 300.01m, ana)));
+
+        Assert.Equal("position.total_mismatch", error.Code);
+        Assert.Contains(Ana.ToString(), error.Message);
+    }
+
+    // GET /loans is read page by page. A contract that moves between two reads can come twice (and another not at
+    // all); the ledger check only catches it when the amounts differ.
+    [Fact]
+    public void SameContractTwice_ReturnsDuplicateContract()
+    {
+        var contractId = Guid.NewGuid();
+        var ana = Position(Ana, "52998224725", upTo90: 100.00m, over90: 0m, overdue: 0m) with
+        {
+            Contracts = [Snapshot(contractId, Ana), Snapshot(contractId, Ana)],
+        };
+
+        var error = Assert.Single(ReportValidator.Validate(Input(ledgerBalance: 100.00m, ana)));
+
+        Assert.Equal("position.duplicate_contract", error.Code);
+        Assert.Contains(contractId.ToString(), error.Message);
+    }
+
     [Fact]
     public void NoPositions_ReturnsReportEmpty()
     {
@@ -137,7 +167,10 @@ public class ReportValidatorTests
     private static ReportInput Input(decimal ledgerBalance, params CustomerCreditPosition[] positions) =>
         new(ReferenceDate, PeriodClosed: true, ledgerBalance, positions);
 
-    // Total is the sum of the buckets, as CreditPositionCalculator builds it. Contracts are not read by the validator.
+    private static LoanSnapshot Snapshot(Guid contractId, Guid customerId) =>
+        new(contractId, customerId, "Cliente", "52998224725", 50.00m, ReferenceDate.AddMonths(-1), 50.00m, 50.00m, 0m, 0m);
+
+    // Total is the sum of the buckets, as CreditPositionCalculator builds it. Contracts are empty unless a test sets them.
     private static CustomerCreditPosition Position(Guid customerId, string document, decimal upTo90, decimal over90, decimal overdue) =>
         new(customerId, "Cliente", document, upTo90 + over90 + overdue, upTo90, over90, overdue, Contracts: []);
 }

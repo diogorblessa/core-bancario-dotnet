@@ -50,6 +50,24 @@ public static class ReportValidator
                 errors.Add(new ValidationError("position.negative_amount",
                     $"Customer {position.CustomerId} has a negative amount."));
             }
+
+            if (position.Total != position.DueUpTo90Days + position.DueOver90Days + position.Overdue)
+            {
+                errors.Add(new ValidationError("position.total_mismatch",
+                    $"Customer {position.CustomerId} has buckets that do not add up to the total."));
+            }
+        }
+
+        // GET /loans is read page by page: a contract that moves between two reads can come twice.
+        var duplicates = input.Positions
+            .SelectMany(position => position.Contracts)
+            .GroupBy(contract => contract.ContractId)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key);
+
+        foreach (var contractId in duplicates)
+        {
+            errors.Add(new ValidationError("position.duplicate_contract", $"Contract {contractId} appears more than once."));
         }
 
         return errors;
