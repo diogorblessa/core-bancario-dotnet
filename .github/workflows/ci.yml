@@ -51,6 +51,28 @@ jobs:
           curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-connrefused http://localhost:8080/health/ready
           curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-connrefused http://localhost:8082/health/ready
 
+      # A real token from the imported realm: the claims the APIs will check, and the same issuer inside the compose
+      # network, where the address is another one. The secret is the fictitious default of docker-compose.yml.
+      - name: Keycloak token smoke test
+        run: |
+          fetch_token() {
+            "$@" --fail --silent --show-error \
+              -d grant_type=client_credentials -d client_id=core-banking-operations \
+              -d client_secret=operations-dev-secret-2026 | jq --raw-output --exit-status .access_token
+          }
+          check_claims() {
+            jq --raw-input --exit-status 'split(".")[1] | gsub("-"; "+") | gsub("_"; "/") | @base64d | fromjson
+              | {iss, aud: (.aud | sort), azp, roles: (.roles | sort)} | ., (. == {
+                  iss: "http://localhost:8180/realms/core-banking",
+                  aud: ["core-banking-api", "reconciliation-service"],
+                  azp: "core-banking-operations",
+                  roles: ["operator", "supervisor"]
+                })'
+          }
+          path=realms/core-banking/protocol/openid-connect/token
+          fetch_token curl "http://localhost:8180/$path" | check_claims
+          fetch_token docker compose run --rm --no-deps -T --entrypoint curl floci-init "http://keycloak:8080/$path" | check_claims
+
       - name: Compose logs
         if: failure()
         run: docker compose logs

@@ -22,6 +22,8 @@ public sealed class DatabasePermissionTests(SqlServerFixture fixture)
 
     private const int LoginFailed = 18456;
 
+    private const int CannotOpenDatabase = 4060;
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static IReadOnlyDictionary<string, string> ScriptVariables =>
@@ -97,7 +99,7 @@ public sealed class DatabasePermissionTests(SqlServerFixture fixture)
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT name FROM sys.databases
-            WHERE name IN ('CoreBankingTests', 'CoreBankingReconciliationTests') AND is_read_committed_snapshot_on = 1
+            WHERE name IN ('CoreBankingTests', 'CoreBankingReconciliationTests', 'keycloak') AND is_read_committed_snapshot_on = 1
             ORDER BY name
             """;
         var names = new List<string>();
@@ -109,7 +111,23 @@ public sealed class DatabasePermissionTests(SqlServerFixture fixture)
             }
         }
 
-        Assert.Equal(["CoreBankingReconciliationTests", "CoreBankingTests"], names);
+        Assert.Equal(["CoreBankingReconciliationTests", "CoreBankingTests", "keycloak"], names);
+    }
+
+    // Keycloak creates and migrates its own tables, so its login owns its database, and only that one.
+    [Fact]
+    public async Task KeycloakLogin_CreateTableInItsDatabase_IsAllowed() =>
+        await RunAsKeycloakAsync(
+            TestLogins.KeycloakDatabase, "BEGIN TRANSACTION; CREATE TABLE dbo.PermissionProbe (Id int); ROLLBACK;");
+
+    [Theory]
+    [InlineData(SqlServerFixture.LedgerDatabase)]
+    [InlineData(SqlServerFixture.ReconciliationDatabase)]
+    public async Task KeycloakLogin_OpenAnotherDatabase_IsDenied(string database)
+    {
+        var error = await Assert.ThrowsAsync<SqlException>(() => RunAsKeycloakAsync(database, "SELECT 1"));
+
+        Assert.Equal(CannotOpenDatabase, error.Number);
     }
 
     // The compose runs it on every start, over databases and logins that already exist.
@@ -150,9 +168,14 @@ public sealed class DatabasePermissionTests(SqlServerFixture fixture)
         Assert.Equal(expectedError, error.Number);
     }
 
-    private async Task RunAsApiAsync(string sql)
+    private Task RunAsApiAsync(string sql) => RunAsync(fixture.ApiConnectionString, sql);
+
+    private Task RunAsKeycloakAsync(string database, string sql) =>
+        RunAsync(TestLogins.ConnectionString(fixture.AdminConnectionString, database, TestLogins.Keycloak), sql);
+
+    private static async Task RunAsync(string connectionString, string sql)
     {
-        await using var connection = new SqlConnection(fixture.ApiConnectionString);
+        await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync(Ct);
         await using var command = connection.CreateCommand();
         command.CommandText = sql;

@@ -1,0 +1,8 @@
+# Keycloak with the build step already done (database vendor and health endpoints are build options), so the container
+# only starts the server. The same image runs in the compose and elsewhere: addresses and secrets come from the
+# environment, including the ${...} placeholders of the realm file.
+FROM quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+RUN /opt/keycloak/bin/kc.sh build --db=mssql --health-enabled=true
+COPY core-banking-realm.json /opt/keycloak/data/import/
+# The import only creates the realm when it does not exist yet.
+CMD ["start", "--optimized", "--import-realm"]

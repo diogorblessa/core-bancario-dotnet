@@ -5,7 +5,7 @@
 -- What each login may do is not here. The permissions belong to database roles that the migrations create, with GRANT
 -- and DENY, so the same migrations hold wherever the logins and passwords are other. Here each user only joins its role.
 --
--- sqlcmd variables: LedgerDatabase, ReconciliationDatabase and the four passwords below. A password goes inside N'...',
+-- sqlcmd variables: LedgerDatabase, ReconciliationDatabase and the five passwords below. A password goes inside N'...',
 -- so it cannot contain a single quote.
 
 -- The databases. READ_COMMITTED_SNAPSHOT only when creating, as EF Core did when the migrators created them (ADR 0008).
@@ -20,6 +20,13 @@ IF DB_ID(N'$(ReconciliationDatabase)') IS NULL
 BEGIN
     CREATE DATABASE [$(ReconciliationDatabase)];
     ALTER DATABASE [$(ReconciliationDatabase)] SET READ_COMMITTED_SNAPSHOT ON;
+END;
+
+-- The UTF-8 collation is the one Keycloak's documentation recommends: most of its text columns are varchar.
+IF DB_ID(N'keycloak') IS NULL
+BEGIN
+    CREATE DATABASE [keycloak] COLLATE Latin1_General_100_CI_AS_SC_UTF8;
+    ALTER DATABASE [keycloak] SET READ_COMMITTED_SNAPSHOT ON;
 END;
 GO
 
@@ -43,6 +50,12 @@ IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'reconciliation
     CREATE LOGIN [reconciliation_service] WITH PASSWORD = N'$(ReconciliationServicePassword)';
 ELSE
     ALTER LOGIN [reconciliation_service] WITH PASSWORD = N'$(ReconciliationServicePassword)';
+
+-- Keycloak has a single login: it creates and migrates its own tables when it starts.
+IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'keycloak')
+    CREATE LOGIN [keycloak] WITH PASSWORD = N'$(KeycloakPassword)';
+ELSE
+    ALTER LOGIN [keycloak] WITH PASSWORD = N'$(KeycloakPassword)';
 GO
 
 -- The ledger's database, shared by the ledger and the credit modules, each in its own schema. The roles are created
@@ -82,4 +95,14 @@ IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'reconciliati
 
 ALTER ROLE [db_owner] ADD MEMBER [reconciliation_migrator];
 ALTER ROLE [reconciliation_writer] ADD MEMBER [reconciliation_service];
+GO
+
+-- Keycloak's own database: the users, the clients and the sessions, away from the banking data.
+USE [keycloak];
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'keycloak')
+    CREATE USER [keycloak] FOR LOGIN [keycloak];
+
+ALTER ROLE [db_owner] ADD MEMBER [keycloak];
 GO
