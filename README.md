@@ -360,6 +360,7 @@ Arquivos de raiz que valem para toda a solution:
 
 - [Auditoria da fase 1](docs/auditoria/2026-12-07-auditoria-fase-1.md): integridade financeira, concorrência, idempotência, segurança e dívida técnica. Cada achado tem evidência reproduzida ou citação de código. Os 7 bugs foram corrigidos, cada um com um teste que falhava antes da correção.
 - [Auditoria da fase 2](docs/auditoria/2026-12-19-auditoria-fase-2.md): garantias de entrega entre o ledger e a conciliação, extração do serviço, regras de casamento e upload do extrato. Os 4 bugs e as 2 dívidas foram corrigidos, e os cenários de falha que não tinham teste ganharam um, menos o de dois relays, que é decisão documentada.
+- [Auditoria da fase 3](docs/auditoria/2026-12-23-auditoria-fase-3.md): integração do crédito com o ledger, trava por contrato, relatório regulatório e um checklist de segurança de 14 itens. Os 6 bugs e as 4 dívidas foram corrigidos, cada um com um teste que falhava antes da correção, menos as portas do compose, que são configuração.
 
 ## Como o projeto é desenvolvido
 
