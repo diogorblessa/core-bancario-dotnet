@@ -61,8 +61,10 @@ public sealed class LedgerPostingServiceTests(SqlServerFixture fixture)
         Assert.Equal(new LedgerPostingResult(first.JournalEntryId, Replayed: true), second);
     }
 
+    // The key was already posted, so this is not a refusal: a caller that undid its side on a LedgerRejectedException
+    // would undo an operation the ledger keeps. A technical failure leaves it pending, for someone to look at.
     [Fact]
-    public async Task SameKeyDifferentRequest_ThrowsKeyReuseMismatch()
+    public async Task SameKeyDifferentRequest_ThrowsTechnicalFailureNotRejection()
     {
         var ct = TestContext.Current.CancellationToken;
         var accountCode = await CreateCustomerAccountCodeAsync(ct);
@@ -70,7 +72,10 @@ public sealed class LedgerPostingServiceTests(SqlServerFixture fixture)
         var key = NewKey();
         await _service.PostAsync(request, key, ct);
 
-        await AssertRejectedAsync("idempotency.key_reuse_mismatch", Grant(accountCode, 200m), key, ct);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _service.PostAsync(Grant(accountCode, 200m), key, ct));
+
+        Assert.Contains("idempotency.key_reuse_mismatch", error.Message, StringComparison.Ordinal);
     }
 
     // An HTTP client could guess a module's key and use it first. The module's posting must still go through.
