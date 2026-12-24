@@ -38,6 +38,7 @@
     <Project Path="tests/CoreBanking.Reconciliation.IntegrationTests/CoreBanking.Reconciliation.IntegrationTests.csproj" />
     <Project Path="tests/CoreBanking.RegulatoryReporting.Tests/CoreBanking.RegulatoryReporting.Tests.csproj" />
     <Project Path="tests/CoreBanking.StatementGenerator.Tests/CoreBanking.StatementGenerator.Tests.csproj" />
+    <Project Path="tests/CoreBanking.Testing/CoreBanking.Testing.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/CoreBanking.PortfolioSeeder/CoreBanking.PortfolioSeeder.csproj" />

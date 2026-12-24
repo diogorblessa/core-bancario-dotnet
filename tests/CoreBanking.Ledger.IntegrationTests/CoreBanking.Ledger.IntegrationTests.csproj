@@ -22,6 +22,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Hosts\CoreBanking.Api\CoreBanking.Api.csproj" />
     <ProjectReference Include="..\..\src\Modules\Ledger\CoreBanking.Ledger.Infrastructure\CoreBanking.Ledger.Infrastructure.csproj" />
+    <ProjectReference Include="..\CoreBanking.Testing\CoreBanking.Testing.csproj" />
   </ItemGroup>
 
 </Project>

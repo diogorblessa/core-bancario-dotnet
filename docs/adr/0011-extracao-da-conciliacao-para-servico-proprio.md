@@ -19,7 +19,7 @@ Com os dois módulos no mesmo processo, não dá para publicar uma versão de um
 
 - **Host:** um `Program.cs` que só compõe: health (`/health` e `/health/ready` com o check do `ReconciliationDbContext`), ProblemDetails, `UseStatusCodePages`, `AddReconciliationModule` e os endpoints `POST /statements` e `GET /reconciliations`. Os endpoints e o `ReconciliationExceptionHandler` saíram da API para esse host. O conversor de valores com 2 casas foi copiado, porque um host não referencia o outro.
 - **Erros de leitura do pedido:** na API, o handler do ledger respondia `BadHttpRequestException` (campo do formulário ausente ou ilegível) por toda a aplicação. No serviço, o handler da conciliação passou a responder esses casos com `400 request.invalid`, o mesmo contrato de antes.
-- **Database:** `CoreBankingReconciliation`, no mesmo container de SQL Server. O migrator da conciliação a cria se ela não existe. Em produção, a string de conexão apontaria para outro servidor, sem mudança de código.
+- **Database:** `CoreBankingReconciliation`, no mesmo container de SQL Server. O passo de inicialização do banco (`db-init`) a cria se ela não existe; até a fase 3, quem a criava era o migrator da conciliação. Em produção, a string de conexão apontaria para outro servidor, sem mudança de código.
 - **Compose:** `reconciliation-migrator` e `reconciliation` (porta `8082`) a partir do `Dockerfile` do serviço, que só copia o `Ledger.Contracts` do ledger. A `api` não tem mais a string `Reconciliation` nem o migrator da conciliação. Nenhum dos dois hosts depende do outro nem do `rabbitmq` no `depends_on`.
 - **CI:** o smoke test chama também o `/health/ready` da porta `8082`.
 

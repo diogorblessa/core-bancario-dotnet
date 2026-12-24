@@ -11,7 +11,6 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CoreBanking.Reconciliation.IntegrationTests.Persistence;
@@ -35,7 +34,8 @@ public sealed class ReconcileByReferenceMigrationTests(ReconciliationFixture fix
     public async Task OldReferenceWithSpaces_IsTrimmed_AndTheMigrationGoesBackDown()
     {
         var ct = TestContext.Current.CancellationToken;
-        var connectionString = new SqlConnectionStringBuilder(fixture.Configuration.GetConnectionString("Reconciliation"))
+        // As admin: the test creates and drops its own database, which only the init step may do.
+        var connectionString = new SqlConnectionStringBuilder(fixture.AdminConnectionString)
         {
             InitialCatalog = $"CoreBankingReconciliationMigration{Guid.NewGuid():N}",
         }.ConnectionString;

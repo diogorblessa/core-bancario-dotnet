@@ -29,6 +29,7 @@
     <ProjectReference Include="..\..\src\Hosts\CoreBanking.RegulatoryReporting.Worker\CoreBanking.RegulatoryReporting.Worker.csproj" />
     <ProjectReference Include="..\..\src\Modules\Credit\CoreBanking.Credit.Infrastructure\CoreBanking.Credit.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\Ledger\CoreBanking.Ledger.Infrastructure\CoreBanking.Ledger.Infrastructure.csproj" />
+    <ProjectReference Include="..\CoreBanking.Testing\CoreBanking.Testing.csproj" />
   </ItemGroup>
 
 </Project>

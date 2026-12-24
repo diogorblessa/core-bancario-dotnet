@@ -1,12 +1,15 @@
 using CoreBanking.Api.Requests;
+using CoreBanking.Credit.Infrastructure;
 using CoreBanking.Credit.Infrastructure.Persistence;
+using CoreBanking.Ledger.Infrastructure;
 using CoreBanking.Ledger.Infrastructure.Persistence;
+using CoreBanking.Testing.Database;
 
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -23,20 +26,32 @@ public sealed class SqlServerFixture : IAsyncLifetime
 
     public ValueTask InitializeAsync() => new(_container.StartAsync());
 
-    // The real API in memory, on its own migrated database, with the ledger's and the credit's schemas as in the compose.
+    // The real API in memory, on its own migrated database, with the ledger's and the credit's schemas as in the compose:
+    // the init script creates the database and the logins, the migrations run as the migrator, and the API connects
+    // with its own login. The script also creates a reconciliation database, which no test here uses.
     public async Task<ReportApiFactory> CreateApiAsync(CancellationToken ct)
     {
-        var connectionString = new SqlConnectionStringBuilder(_container.GetConnectionString())
+        var database = $"Report_{Guid.NewGuid():N}";
+        var admin = _container.GetConnectionString();
+        await DatabaseInitScript.RunAsync(admin, TestLogins.ScriptVariables(database, "CoreBankingReconciliationTests"), ct);
+
+        var migrator = TestLogins.ConnectionString(admin, database, TestLogins.CoreBankingMigrator);
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Ledger"] = migrator,
+                ["ConnectionStrings:Credit"] = migrator,
+            })
+            .Build();
+        await using (var services = new ServiceCollection().AddLedgerModule(configuration).AddCreditModule(configuration)
+            .BuildServiceProvider())
         {
-            InitialCatalog = $"Report_{Guid.NewGuid():N}",
-        }.ConnectionString;
-        var api = new ReportApiFactory(connectionString);
+            await using var scope = services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<LedgerDbContext>().Database.MigrateAsync(ct);
+            await scope.ServiceProvider.GetRequiredService<CreditDbContext>().Database.MigrateAsync(ct);
+        }
 
-        await using var scope = api.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<LedgerDbContext>().Database.MigrateAsync(ct);
-        await scope.ServiceProvider.GetRequiredService<CreditDbContext>().Database.MigrateAsync(ct);
-
-        return api;
+        return new ReportApiFactory(TestLogins.ConnectionString(admin, database, TestLogins.CoreBankingApi));
     }
 
     public ValueTask DisposeAsync() => _container.DisposeAsync();

@@ -1,11 +1,13 @@
 name: core-bancario
 
-# Same connection string for the migrators and the API (YAML anchor). The credit module uses the ledger's database,
-# in its own schema.
-x-ledger-connection: &ledger-connection "Server=sqlserver,1433;Database=CoreBanking;User Id=sa;Password=${MSSQL_SA_PASSWORD:-CoreBanking_Dev_2026!};TrustServerCertificate=True"
+# Two logins per database, created by db-init (DEBT-007): the migrator's, with DDL in its own database only, and the
+# application's, with data only. The credit module uses the ledger's database, in its own schema, with the same logins.
+x-ledger-migrator-connection: &ledger-migrator-connection "Server=sqlserver,1433;Database=CoreBanking;User Id=core_banking_migrator;Password=${CORE_BANKING_MIGRATOR_PASSWORD:-Ledger_Schema_Dev_2026!};TrustServerCertificate=True"
+x-ledger-api-connection: &ledger-api-connection "Server=sqlserver,1433;Database=CoreBanking;User Id=core_banking_api;Password=${CORE_BANKING_API_PASSWORD:-Ledger_Data_Dev_2026!};TrustServerCertificate=True"
 
-# The reconciliation service owns its own database, in the same SQL Server container. The migrator creates it.
-x-reconciliation-connection: &reconciliation-connection "Server=sqlserver,1433;Database=CoreBankingReconciliation;User Id=sa;Password=${MSSQL_SA_PASSWORD:-CoreBanking_Dev_2026!};TrustServerCertificate=True"
+# The reconciliation service owns its own database, in the same SQL Server container (ADR 0011).
+x-reconciliation-migrator-connection: &reconciliation-migrator-connection "Server=sqlserver,1433;Database=CoreBankingReconciliation;User Id=reconciliation_migrator;Password=${RECONCILIATION_MIGRATOR_PASSWORD:-Matching_Schema_Dev_2026!};TrustServerCertificate=True"
+x-reconciliation-service-connection: &reconciliation-service-connection "Server=sqlserver,1433;Database=CoreBankingReconciliation;User Id=reconciliation_service;Password=${RECONCILIATION_SERVICE_PASSWORD:-Matching_Data_Dev_2026!};TrustServerCertificate=True"
 
 # Both hosts reach the broker with the same URI. The password goes into it: characters such as @ or : would need
 # percent-encoding.
@@ -52,6 +54,25 @@ services:
       retries: 10
       start_period: 20s
 
+  # Runs once, on every start: creates the databases, the logins, their users and any missing role
+  # (db/init/init.sql), then exits with code 0. Only it and the sqlserver healthcheck connect as sa. What each login
+  # may do comes from the migrations.
+  db-init:
+    build: ./db
+    environment:
+      DB_SERVER: sqlserver
+      DB_ADMIN_USER: sa
+      DB_ADMIN_PASSWORD: ${MSSQL_SA_PASSWORD:-CoreBanking_Dev_2026!}
+      LEDGER_DATABASE: CoreBanking
+      RECONCILIATION_DATABASE: CoreBankingReconciliation
+      CORE_BANKING_MIGRATOR_PASSWORD: ${CORE_BANKING_MIGRATOR_PASSWORD:-Ledger_Schema_Dev_2026!}
+      CORE_BANKING_API_PASSWORD: ${CORE_BANKING_API_PASSWORD:-Ledger_Data_Dev_2026!}
+      RECONCILIATION_MIGRATOR_PASSWORD: ${RECONCILIATION_MIGRATOR_PASSWORD:-Matching_Schema_Dev_2026!}
+      RECONCILIATION_SERVICE_PASSWORD: ${RECONCILIATION_SERVICE_PASSWORD:-Matching_Data_Dev_2026!}
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+
   # Runs once: applies the ledger migrations and exits with code 0.
   ledger-migrator:
     build:
@@ -59,12 +80,12 @@ services:
       dockerfile: src/Hosts/CoreBanking.Api/Dockerfile
       target: migrator
     environment:
-      ConnectionStrings__Ledger: *ledger-connection
+      ConnectionStrings__Ledger: *ledger-migrator-connection
     depends_on:
-      sqlserver:
-        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
 
-  # Runs once: applies the credit migrations and exits with code 0. After the ledger's migrator, which creates the
+  # Runs once: applies the credit migrations and exits with code 0. After the ledger's migrator, one at a time on the
   # database both share.
   credit-migrator:
     build:
@@ -72,7 +93,7 @@ services:
       dockerfile: src/Hosts/CoreBanking.Api/Dockerfile
       target: credit-migrator
     environment:
-      ConnectionStrings__Credit: *ledger-connection
+      ConnectionStrings__Credit: *ledger-migrator-connection
     depends_on:
       ledger-migrator:
         condition: service_completed_successfully
@@ -83,8 +104,8 @@ services:
       dockerfile: src/Hosts/CoreBanking.Api/Dockerfile
       target: runtime
     environment:
-      ConnectionStrings__Ledger: *ledger-connection
-      ConnectionStrings__Credit: *ledger-connection
+      ConnectionStrings__Ledger: *ledger-api-connection
+      ConnectionStrings__Credit: *ledger-api-connection
       # No depends_on for rabbitmq: the API starts without the broker and the relay retries every second.
       ConnectionStrings__RabbitMq: *rabbitmq-connection
     ports:
@@ -112,17 +133,17 @@ services:
       credit-migrator:
         condition: service_completed_successfully
 
-  # Runs once: creates the reconciliation database if needed, applies its migrations and exits with code 0.
+  # Runs once: applies the reconciliation migrations and exits with code 0.
   reconciliation-migrator:
     build:
       context: .
       dockerfile: src/Hosts/CoreBanking.Reconciliation.Service/Dockerfile
       target: migrator
     environment:
-      ConnectionStrings__Reconciliation: *reconciliation-connection
+      ConnectionStrings__Reconciliation: *reconciliation-migrator-connection
     depends_on:
-      sqlserver:
-        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
 
   # Consumes the ledger's events and reconciles them against the uploaded statements. No dependency on the api:
   # while one is down, the other keeps working and the events wait in the queue.
@@ -132,7 +153,7 @@ services:
       dockerfile: src/Hosts/CoreBanking.Reconciliation.Service/Dockerfile
       target: runtime
     environment:
-      ConnectionStrings__Reconciliation: *reconciliation-connection
+      ConnectionStrings__Reconciliation: *reconciliation-service-connection
       # No depends_on for rabbitmq either: the consumer retries the connection every 5 seconds.
       ConnectionStrings__RabbitMq: *rabbitmq-connection
     ports:
