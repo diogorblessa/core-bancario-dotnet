@@ -1,3 +1,4 @@
+using CoreBanking.Ledger.Application.Abstractions;
 using CoreBanking.Ledger.Domain.Accounts;
 
 namespace CoreBanking.Ledger.Application.Queries;
@@ -12,4 +13,14 @@ public sealed record CustomerListItem(
     string Document,
     Guid AccountId,
     string AccountCode,
-    AccountStatus AccountStatus);
+    AccountStatus AccountStatus)
+{
+    // The full CPF stops here: only the mask leaves.
+    internal static CustomerListItem From(CustomerWithAccount customer) => new(
+        customer.CustomerId,
+        customer.Name,
+        customer.Document.Masked(),
+        customer.AccountId,
+        customer.AccountCode,
+        customer.AccountStatus);
+}

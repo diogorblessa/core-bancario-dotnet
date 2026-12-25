@@ -175,6 +175,7 @@ O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.htt
 |---|---|---|
 | `POST /customers` | Cadastra o cliente (nome e CPF) e abre a conta de depósito dele | `201` com `customerId`, `accountId`, `accountCode` |
 | `GET /customers?search=&page=1&pageSize=50` | Clientes com a conta de depósito, em ordem de nome (até 200 por página). `search` é opcional e procura uma parte do nome, sem diferenciar maiúsculas nem acentos | `200` com `totalItems` e `items`: `customerId`, `name`, `document` (CPF mascarado, `***.456.789-**`), `accountId`, `accountCode` e `accountStatus` |
+| `GET /customers/{id}` | Um cliente pelo id | `200` com os mesmos campos de um item da lista |
 | `POST /deposits` | Depósito numa conta de cliente | `201` com `journalEntryId` |
 | `POST /withdrawals` | Saque de uma conta de cliente | `201` com `journalEntryId` |
 | `POST /transfers` | Transferência entre duas contas de cliente | `201` com `journalEntryId` |
@@ -255,11 +256,12 @@ As duas APIs publicam o próprio contrato em OpenAPI 3.1, gerado do código. Com
 
 ## Frontend
 
-Uma aplicação React + TypeScript em [`frontend/`](frontend/), para o analista e o supervisor de back office. Hoje ela tem o login e a tela de conciliação. As telas de saldo e extrato, relatórios e períodos ainda não foram construídas.
+Uma aplicação React + TypeScript em [`frontend/`](frontend/), para o analista e o supervisor de back office. Hoje ela tem o login e as telas de conciliação e de saldo e extrato. As telas de relatórios e períodos ainda não foram construídas.
 
 Com o `docker compose up` rodando, abra `http://localhost:3000` e entre com um dos usuários do [login local](#login-local).
 
 - **Conciliação** (`/conciliacao`): as divergências de uma data, com uma frase que explica cada uma. Abre no dia anterior, porque o extrato de um dia chega na manhã seguinte. As setas ↑ e ↓ percorrem os itens, e o endereço guarda a data, a aba e o item, então um link reabre a mesma tela. Para ver dados, execute o [roteiro dos 4 status](#roteiro-os-4-status) e abra `http://localhost:3000/conciliacao?data=2026-11-20`.
+- **Saldo e extrato** (`/saldo-e-extrato`): procura o cliente por uma parte do nome e mostra o saldo da conta dele numa data (hoje, se nenhuma for escolhida) e o extrato, em páginas de 50 lançamentos, do mais antigo ao mais recente. A data só muda o saldo: o extrato traz a conta inteira. O endereço guarda o cliente (só o id, nunca o nome nem o CPF), a data e a página.
 - **Login:** Authorization Code com PKCE, com o `oidc-client-ts`. O token fica só na memória da página: ao recarregar, o Keycloak devolve a sessão sem pedir senha. O token é renovado 1 minuto antes de vencer, então a sessão dura enquanto a aba estiver aberta, até o limite de 10 horas do Keycloak.
 - **Papel na tela é conveniência.** Quem decide é a API, que confere o papel no token a cada chamada.
 - **Tipos gerados do contrato:** `npm run generate:api` cria os tipos TypeScript a partir de [`openapi/`](openapi/). O CI gera de novo e falha se o resultado for diferente do que está no Git.
@@ -524,7 +526,7 @@ No PowerShell, o código de saída do último comando fica em `$LASTEXITCODE`; n
 | 403 | `auth.forbidden` | Token válido, mas o papel não permite a operação |
 | 404 | `request.route_not_found` | Rota inexistente |
 | 404 | `account.not_found`, `journal_entry.not_found` | Conta ou lançamento inexistente. Nas rotas por código, também uma conta de cliente |
-| 404 | `customer.not_found`, `loan.not_found` | Concessão para um cliente inexistente, ou pagamento de um contrato inexistente |
+| 404 | `customer.not_found`, `loan.not_found` | Cliente inexistente na consulta por id ou na concessão, ou pagamento de um contrato inexistente |
 | 404 | `statement.not_found` | Conciliação de uma data sem extrato enviado |
 | 405 | `request.method_not_allowed` | Método HTTP que a rota não aceita |
 | 413 | `request.too_large` | Extrato com mais de 5 MB |
@@ -621,7 +623,7 @@ tests/
 ├─ CoreBanking.StatementGenerator.Tests
 ├─ CoreBanking.Auth.Client.Tests
 └─ CoreBanking.Testing                       o init.sql do banco, os logins e os tokens de teste, para as fixtures
-frontend/                      aplicação React: login, conciliação e testes de tela
+frontend/                      aplicação React: login, conciliação, saldo e extrato, e testes de tela
 db/                            imagem do db-init e o script que cria databases e logins
 keycloak/                      imagem do Keycloak e o realm de demonstração
 scripts/                       verificação do CI: imagens e Actions fixadas

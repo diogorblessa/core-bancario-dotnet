@@ -19,6 +19,9 @@ public sealed class InMemoryCustomerRepository : ICustomerRepository
     // What the SQL join would return. The accounts live in another fake, so the tests fill this list themselves.
     public List<CustomerWithAccount> WithAccounts { get; } = [];
 
+    public Task<CustomerWithAccount?> GetWithAccountAsync(Guid customerId, CancellationToken ct) =>
+        Task.FromResult(WithAccounts.SingleOrDefault(c => c.CustomerId == customerId));
+
     public Task<(int TotalItems, IReadOnlyList<CustomerWithAccount> Items)> SearchAsync(
         string? nameContains, int skip, int take, CancellationToken ct)
     {

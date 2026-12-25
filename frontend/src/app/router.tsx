@@ -6,6 +6,7 @@ import {
   type RouteObject,
 } from "react-router"
 import { ErrorState } from "@/components/ErrorState"
+import { BalancesPage } from "@/features/balances/BalancesPage"
 import { ReconciliationPage } from "@/features/reconciliation/ReconciliationPage"
 import { AppShell } from "./AppShell"
 import { Page } from "./Page"
@@ -24,7 +25,7 @@ export const routes: RouteObject[] = [
           },
           {
             path: "saldo-e-extrato",
-            element: <PendingScreen title="Saldo e extrato" />,
+            element: <BalancesPage />,
           },
           { path: "relatorios", element: <PendingScreen title="Relatórios" /> },
           { path: "periodos", element: <PendingScreen title="Períodos" /> },

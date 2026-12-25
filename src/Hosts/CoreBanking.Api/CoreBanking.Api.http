@@ -86,6 +86,10 @@ Idempotency-Key: exemplo-cadastro-bruno
 GET {{baseUrl}}/customers?search=souza&page=1&pageSize=20
 Authorization: Bearer {{opsToken.response.body.$.access_token}}
 
+### A Ana pelo id: o mesmo item da lista
+GET {{baseUrl}}/customers/{{ana.response.body.$.customerId}}
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
+
 ### Depósito de 1.000,00 para a Ana, com data contábil retroativa (período aberto)
 POST {{baseUrl}}/deposits
 Authorization: Bearer {{opsToken.response.body.$.access_token}}

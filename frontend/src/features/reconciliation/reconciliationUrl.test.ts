@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vitest"
 import {
-  addDays,
   defaultDate,
   parseReconciliationUrl,
   toSearchParams,
@@ -16,11 +15,6 @@ const parse = (search: string) =>
 test("the default date is yesterday in São Paulo, whatever the browser's time zone", () => {
   expect(defaultDate(now)).toBe("2026-11-19")
   expect(defaultDate(new Date("2026-03-01T12:00:00Z"))).toBe("2026-02-28")
-})
-
-test("addDays crosses months and years", () => {
-  expect(addDays("2026-12-31", 1)).toBe("2027-01-01")
-  expect(addDays("2026-03-01", -1)).toBe("2026-02-28")
 })
 
 describe("the address", () => {

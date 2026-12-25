@@ -10,6 +10,8 @@ public interface ICustomerRepository
 
     Task<int> NextCustomerNumberAsync(CancellationToken ct);
 
+    Task<CustomerWithAccount?> GetWithAccountAsync(Guid customerId, CancellationToken ct);
+
     // Ordered by name and then by id. The search ignores case and accents; null or blank matches everyone.
     Task<(int TotalItems, IReadOnlyList<CustomerWithAccount> Items)> SearchAsync(
         string? nameContains, int skip, int take, CancellationToken ct);
