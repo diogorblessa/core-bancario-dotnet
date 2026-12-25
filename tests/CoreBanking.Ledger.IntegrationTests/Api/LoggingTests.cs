@@ -1,9 +1,13 @@
 using System.Net.Http.Json;
 
+using CoreBanking.Ledger.Application.Abstractions;
 using CoreBanking.Ledger.Application.Postings;
+using CoreBanking.Ledger.Domain;
+using CoreBanking.Ledger.Domain.Customers;
 using CoreBanking.Ledger.IntegrationTests.Infrastructure;
 using CoreBanking.Testing.Auth;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using Microsoft.IdentityModel.Tokens;
@@ -105,6 +109,26 @@ public sealed class LoggingTests(SqlServerFixture fixture)
         Assert.NotEmpty(records);
         Assert.DoesNotContain(records, r => AllText(r).Contains(document, StringComparison.Ordinal));
         Assert.DoesNotContain(records, r => AllText(r).Contains(formatted, StringComparison.Ordinal));
+    }
+
+    // Two requests with the same CPF pass the check together, and the unique index stops the second. SQL Server puts the
+    // duplicate value in the error message.
+    [Fact]
+    public async Task RegisterSameDocumentAtOnce_NeverLogsDocument()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var document = CpfNumber.Parse(TestCpf.Next());
+        await using var first = fixture.ApiServices.CreateAsyncScope();
+        await using var second = fixture.ApiServices.CreateAsyncScope();
+        first.ServiceProvider.GetRequiredService<ICustomerRepository>().Add(Customer.Register("Cliente A", document));
+        second.ServiceProvider.GetRequiredService<ICustomerRepository>().Add(Customer.Register("Cliente B", document));
+
+        await first.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(ct);
+        var ex = await Assert.ThrowsAsync<DomainException>(
+            () => second.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(ct));
+
+        Assert.Equal("customer.document_already_registered", ex.Code);
+        Assert.DoesNotContain(Records(), r => AllText(r).Contains(document.Value, StringComparison.Ordinal));
     }
 
     private IReadOnlyList<FakeLogRecord> Records() => fixture.ApiServices.GetFakeLogCollector().GetSnapshot();
