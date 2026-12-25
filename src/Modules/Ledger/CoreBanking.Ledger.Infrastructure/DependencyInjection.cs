@@ -21,6 +21,7 @@ using CoreBanking.Ledger.Infrastructure.Persistence.Repositories;
 using CoreBanking.Ledger.Infrastructure.Postings;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -78,8 +79,12 @@ public static class DependencyInjection
     }
 
     // The migrations history lives in the ledger schema too, so each module owns its migrations.
+    // EF Core would log every failed save with SQL Server's message, which carries the CPF of a duplicate customer.
+    // Nothing is lost: EfUnitOfWork translates the failures it knows, and whoever catches the others logs them.
     internal static DbContextOptionsBuilder UseLedgerSqlServer(this DbContextOptionsBuilder options, string connectionString) =>
-        options.UseSqlServer(
-            connectionString,
-            sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", LedgerDbContext.Schema));
+        options
+            .UseSqlServer(
+                connectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", LedgerDbContext.Schema))
+            .ConfigureWarnings(warnings => warnings.Ignore(CoreEventId.SaveChangesFailed));
 }
