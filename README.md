@@ -175,6 +175,7 @@ O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.htt
 |---|---|---|
 | `POST /customers` | Cadastra o cliente (nome e CPF) e abre a conta de depósito dele | `201` com `customerId`, `accountId`, `accountCode` |
 | `GET /customers?search=&page=1&pageSize=50` | Clientes com a conta de depósito, em ordem de nome (até 200 por página). `search` é opcional e procura uma parte do nome, sem diferenciar maiúsculas nem acentos | `200` com `totalItems` e `items`: `customerId`, `name`, `document` (CPF mascarado, `***.456.789-**`), `accountId`, `accountCode` e `accountStatus` |
+| `GET /customers/{id}` | Um cliente pelo id | `200` com os mesmos campos de um item da lista |
 | `POST /deposits` | Depósito numa conta de cliente | `201` com `journalEntryId` |
 | `POST /withdrawals` | Saque de uma conta de cliente | `201` com `journalEntryId` |
 | `POST /transfers` | Transferência entre duas contas de cliente | `201` com `journalEntryId` |
@@ -524,7 +525,7 @@ No PowerShell, o código de saída do último comando fica em `$LASTEXITCODE`; n
 | 403 | `auth.forbidden` | Token válido, mas o papel não permite a operação |
 | 404 | `request.route_not_found` | Rota inexistente |
 | 404 | `account.not_found`, `journal_entry.not_found` | Conta ou lançamento inexistente. Nas rotas por código, também uma conta de cliente |
-| 404 | `customer.not_found`, `loan.not_found` | Concessão para um cliente inexistente, ou pagamento de um contrato inexistente |
+| 404 | `customer.not_found`, `loan.not_found` | Cliente inexistente na consulta por id ou na concessão, ou pagamento de um contrato inexistente |
 | 404 | `statement.not_found` | Conciliação de uma data sem extrato enviado |
 | 405 | `request.method_not_allowed` | Método HTTP que a rota não aceita |
 | 413 | `request.too_large` | Extrato com mais de 5 MB |

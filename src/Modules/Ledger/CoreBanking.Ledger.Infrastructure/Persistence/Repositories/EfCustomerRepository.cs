@@ -27,6 +27,13 @@ internal sealed class EfCustomerRepository(LedgerDbContext db) : ICustomerReposi
         return numbers.Single();
     }
 
+    public Task<CustomerWithAccount?> GetWithAccountAsync(Guid customerId, CancellationToken ct) => (
+        from c in db.Customers
+        join a in db.Accounts on c.Id equals a.CustomerId
+        where c.Id == customerId
+        select new CustomerWithAccount(c.Id, c.Name, c.Document, a.Id, a.Code, a.Status))
+        .SingleOrDefaultAsync(ct);
+
     // The id only breaks ties between equal names, so pages never overlap.
     public async Task<(int TotalItems, IReadOnlyList<CustomerWithAccount> Items)> SearchAsync(
         string? nameContains, int skip, int take, CancellationToken ct)

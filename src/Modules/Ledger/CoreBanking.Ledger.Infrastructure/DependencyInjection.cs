@@ -60,6 +60,7 @@ public static class DependencyInjection
         services.AddScoped<GetAccountEntriesHandler>();
         services.AddScoped<GetAccountDayEntriesHandler>();
         services.AddScoped<ListCustomersHandler>();
+        services.AddScoped<GetCustomerHandler>();
 
         // Singleton: it opens a new scope for every attempt. Used by the HTTP API and by other modules' calls.
         services.AddSingleton<IdempotentExecutor>();
