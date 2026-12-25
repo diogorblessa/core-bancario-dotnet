@@ -2,16 +2,19 @@ import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { addDays, isDate } from "./reconciliationUrl"
+import { addDays, isDate } from "@/lib/dates"
 
 /** While a date is typed, every key makes another complete date. This is how long to wait for the next key. */
 const typingPauseMs = 400
 
+/** `max` is the last day that can be asked for, when there is one. */
 export function DateNavigator({
   date,
+  max,
   onChange,
 }: {
   date: string
+  max?: string
   onChange: (date: string) => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
@@ -49,6 +52,7 @@ export function DateNavigator({
       <Input
         ref={inputRef}
         type="date"
+        max={max}
         aria-label="Data"
         className="tabular-nums"
         defaultValue={date}
@@ -60,6 +64,8 @@ export function DateNavigator({
         variant="outline"
         size="icon"
         aria-label="Próximo dia"
+        disabled={max !== undefined && date >= max}
+        focusableWhenDisabled
         onClick={() => goTo(addDays(date, 1))}
       >
         <ChevronRightIcon />
