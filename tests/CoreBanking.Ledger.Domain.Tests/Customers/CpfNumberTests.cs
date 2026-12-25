@@ -54,6 +54,14 @@ public class CpfNumberTests
         Assert.Equal("customer.invalid_document", ex.Code);
     }
 
+    [Fact]
+    public void Masked_ShowsOnlyMiddleDigits()
+    {
+        var cpf = CpfNumber.Parse("12345678909");
+
+        Assert.Equal("***.456.789-**", cpf.Masked());
+    }
+
     [Theory]
     [InlineData("390.533.447-0A")]
     [InlineData("390 533 447 05")]

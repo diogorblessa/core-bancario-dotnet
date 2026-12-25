@@ -7,6 +7,9 @@ namespace CoreBanking.Ledger.Infrastructure.Persistence.Repositories;
 
 internal sealed class EfCustomerRepository(LedgerDbContext db) : ICustomerRepository
 {
+    // CI: ignores case. AI: ignores accents, so "joao" finds "João". The column's own collation does not.
+    private const string SearchCollation = "Latin1_General_100_CI_AI";
+
     public void Add(Customer customer) => db.Customers.Add(customer);
 
     public Task<bool> ExistsByDocumentAsync(CpfNumber document, CancellationToken ct) =>
@@ -22,5 +25,32 @@ internal sealed class EfCustomerRepository(LedgerDbContext db) : ICustomerReposi
             .ToListAsync(ct);
 
         return numbers.Single();
+    }
+
+    // The id only breaks ties between equal names, so pages never overlap.
+    public async Task<(int TotalItems, IReadOnlyList<CustomerWithAccount> Items)> SearchAsync(
+        string? nameContains, int skip, int take, CancellationToken ct)
+    {
+        // No name is this long, and SQL Server fails on a LIKE pattern above 4,000 characters.
+        if (nameContains?.Length > Customer.MaxNameLength)
+        {
+            return (0, []);
+        }
+
+        var customers = string.IsNullOrWhiteSpace(nameContains)
+            ? db.Customers
+            : db.Customers.Where(c => EF.Functions.Collate(c.Name, SearchCollation).Contains(nameContains));
+
+        var totalItems = await customers.CountAsync(ct);
+        var items = await (
+            from c in customers
+            join a in db.Accounts on c.Id equals a.CustomerId
+            orderby c.Name, c.Id
+            select new CustomerWithAccount(c.Id, c.Name, c.Document, a.Id, a.Code, a.Status))
+            .Skip(skip)
+            .Take(take)
+            .ToListAsync(ct);
+
+        return (totalItems, items);
     }
 }

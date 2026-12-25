@@ -22,6 +22,9 @@ public readonly record struct CpfNumber
         return new CpfNumber(digits);
     }
 
+    // For screens and lists: the first three digits and the two check digits stay hidden.
+    public string Masked() => $"***.{Value[3..6]}.{Value[6..9]}-**";
+
     private static bool HasValidCheckDigits(string digits) =>
         ToNumber(digits[9]) == CheckDigit(digits[..9])
         && ToNumber(digits[10]) == CheckDigit(digits[..10]);

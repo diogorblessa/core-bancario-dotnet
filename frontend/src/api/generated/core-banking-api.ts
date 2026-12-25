@@ -11,7 +11,66 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: {
+            parameters: {
+                query?: {
+                    search?: string;
+                    page?: number;
+                    pageSize?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CustomerListView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         put?: never;
         post: {
             parameters: {
@@ -1408,6 +1467,8 @@ export interface components {
             side: components["schemas"]["PostingSide"];
             amount: number;
         };
+        /** @enum {unknown} */
+        AccountStatus: "Active" | "Closed";
         BalanceView: {
             /** Format: uuid */
             accountId: string;
@@ -1426,6 +1487,21 @@ export interface components {
             /** Format: uuid */
             accountId: string;
             accountCode: string;
+        };
+        CustomerListItem: {
+            /** Format: uuid */
+            customerId: string;
+            name: string;
+            document: string;
+            /** Format: uuid */
+            accountId: string;
+            accountCode: string;
+            accountStatus: components["schemas"]["AccountStatus"];
+        };
+        CustomerListView: {
+            /** Format: int32 */
+            totalItems: number;
+            items: components["schemas"]["CustomerListItem"][];
         };
         DepositRequest: {
             /** Format: uuid */
