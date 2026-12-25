@@ -4,7 +4,7 @@ namespace CoreBanking.Ledger.Application.Queries;
 
 public sealed class GetAccountEntriesHandler(IAccountRepository accounts, IJournalEntryRepository entries)
 {
-    public async Task<IReadOnlyList<AccountStatementLine>> HandleAsync(GetAccountEntriesQuery query, CancellationToken ct)
+    public async Task<AccountStatementView> HandleAsync(GetAccountEntriesQuery query, CancellationToken ct)
     {
         Paging.EnsureValid(query.Page, query.PageSize);
 
@@ -13,6 +13,9 @@ public sealed class GetAccountEntriesHandler(IAccountRepository accounts, IJourn
             throw new NotFoundException("Account", query.AccountId);
         }
 
-        return await entries.GetStatementAsync(query.AccountId, query.Page, query.PageSize, ct);
+        var (totalItems, items) = await entries.GetStatementAsync(
+            query.AccountId, query.AsOf, query.Page, query.PageSize, ct);
+
+        return new AccountStatementView(totalItems, items);
     }
 }

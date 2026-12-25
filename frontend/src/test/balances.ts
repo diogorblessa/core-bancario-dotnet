@@ -35,12 +35,18 @@ export function customersAnswer(
   }
 }
 
-/** Answers GET /accounts/{id}/entries like the API: a list, without the total. */
+/** Answers GET /accounts/{id}/entries like the API: up to the date, one page, with the total. */
 export function linesAnswer(
   lines: AccountStatementLine[],
   search: URLSearchParams
 ) {
   const page = Number(search.get("page"))
   const pageSize = Number(search.get("pageSize"))
-  return lines.slice((page - 1) * pageSize, page * pageSize)
+  const upToDate = lines.filter(
+    ({ bookingDate }) => bookingDate <= search.get("asOf")!
+  )
+  return {
+    totalItems: upToDate.length,
+    items: upToDate.slice((page - 1) * pageSize, page * pageSize),
+  }
 }

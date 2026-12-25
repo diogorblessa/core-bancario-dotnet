@@ -10,8 +10,10 @@ public interface IJournalEntryRepository
 
     Task<bool> HasReversalAsync(Guid entryId, CancellationToken ct);
 
-    Task<IReadOnlyList<AccountStatementLine>> GetStatementAsync(
+    // Oldest first, up to the end of asOf; null means every entry.
+    Task<(int TotalItems, IReadOnlyList<AccountStatementLine> Items)> GetStatementAsync(
         Guid accountId,
+        DateOnly? asOf,
         int page,
         int pageSize,
         CancellationToken ct);

@@ -63,7 +63,7 @@ test("with the keyboard: finds the customer by name, sees the account, and a rel
   await expectAccount(page)
 })
 
-test("the day before the deposits has no balance, and the statement stays", async ({
+test("the day before the deposits has no balance and no entries", async ({
   page,
 }) => {
   await openAccount(page)
@@ -72,7 +72,8 @@ test("the day before the deposits has no balance, and the statement stays", asyn
   await page.getByRole("button", { name: "Dia anterior" }).click()
 
   await expect(account(page).getByRole("status")).toContainText("R$ 0,00")
-  await expect(lines(page)).toHaveCount(2)
+  await expect(account(page)).toContainText("Nenhum lançamento até ")
+  await expect(lines(page)).toHaveCount(0)
 })
 
 test("the button that would go past today looks disabled", async ({ page }) => {

@@ -1047,6 +1047,14 @@
             }
           },
           {
+            "name": "asOf",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "schema": {
@@ -1091,10 +1099,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/AccountStatementLine"
-                  }
+                  "$ref": "#/components/schemas/AccountStatementView"
                 }
               }
             }
@@ -1744,6 +1749,25 @@
           "amount": {
             "multipleOf": 0.01,
             "type": "number"
+          }
+        }
+      },
+      "AccountStatementView": {
+        "required": [
+          "totalItems",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "totalItems": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountStatementLine"
+            }
           }
         }
       },

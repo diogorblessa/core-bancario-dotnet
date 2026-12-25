@@ -46,7 +46,7 @@ function open(
     "/accounts/a-1/balance": balance("a-1", 1234.5),
     "/accounts/a-2/balance": balance("a-2", 0),
     "/accounts/a-1/entries": (s) => Response.json(linesAnswer(lines, s)),
-    "/accounts/a-2/entries": () => Response.json([]),
+    "/accounts/a-2/entries": (s) => Response.json(linesAnswer([], s)),
     ...(answers as Parameters<typeof fakeApi>[0]),
   })
   const router = createMemoryRouter(
@@ -124,11 +124,11 @@ describe("opened by the address", () => {
   })
 
   test("a closed account says so, and an account without entries too", async () => {
-    open("?cliente=c-2")
+    open("?cliente=c-2&data=2026-11-20")
 
     expect(await screen.findByText("Conta encerrada")).toBeInTheDocument()
     expect(
-      await screen.findByText("Nenhum lançamento nesta conta.")
+      await screen.findByText("Nenhum lançamento até 20/11/2026.")
     ).toBeInTheDocument()
   })
 })
@@ -185,22 +185,29 @@ describe("choosing a customer", () => {
 })
 
 describe("the balance date", () => {
-  test("the previous day asks for that balance and keeps the page of the statement", async () => {
+  test("the previous day changes the balance and the statement, back on the first page", async () => {
     const user = userEvent.setup()
-    const { search, asked } = open("?cliente=c-1&data=2026-11-20&pagina=2", {
-      lines: makeLines(60),
+    const { search, asked } = open("?cliente=c-1&data=2026-11-11&pagina=2", {
+      lines: [
+        ...makeLines(59),
+        { ...makeLines(1)[0], bookingDate: "2026-11-11" },
+      ],
     })
-    await rows()
+    expect(await rows()).toHaveLength(10)
 
     await user.click(screen.getByRole("button", { name: "Dia anterior" }))
 
-    expect(search()).toBe("?cliente=c-1&data=2026-11-19&pagina=2")
-    await waitFor(() =>
-      expect(asked("/accounts/a-1/balance", "asOf")).toEqual([
-        "2026-11-20",
-        "2026-11-19",
-      ])
-    )
+    expect(search()).toBe("?cliente=c-1&data=2026-11-10&pagina=1")
+    expect(
+      await screen.findByText(
+        "59 lançamentos até 10/11/2026, do mais antigo ao mais recente."
+      )
+    ).toBeInTheDocument()
+    expect(await rows()).toHaveLength(50)
+    expect(asked("/accounts/a-1/balance", "asOf")).toEqual([
+      "2026-11-11",
+      "2026-11-10",
+    ])
   })
 
   test("does not go past today", async () => {
@@ -236,47 +243,56 @@ test("on a narrow screen, Crédito or Débito goes under the description", async
 })
 
 describe("the pages of the statement", () => {
-  test("one page has no buttons", async () => {
-    open("?cliente=c-1", { lines: makeLines(3) })
+  const button = (name: string) => screen.getByRole("button", { name })
 
-    await rows()
+  test.each([1, 50])("%i lines fit in one page: no buttons", async (count) => {
+    open("?cliente=c-1", { lines: makeLines(count) })
+
+    expect(await rows()).toHaveLength(count)
 
     expect(
       screen.queryByRole("button", { name: "Próxima" })
     ).not.toBeInTheDocument()
   })
 
-  test("exactly one full page has no buttons either", async () => {
-    open("?cliente=c-1", { lines: makeLines(50) })
+  test("one line is singular", async () => {
+    open("?cliente=c-1&data=2026-11-20", { lines: makeLines(1) })
 
-    expect(await rows()).toHaveLength(50)
-
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: "Próxima" })
-      ).not.toBeInTheDocument()
-    )
+    expect(
+      await screen.findByText("1 lançamento até 20/11/2026.")
+    ).toBeInTheDocument()
   })
 
-  test("Próxima and Anterior go through the pages and stop at the ends", async () => {
+  test("Última goes straight to the most recent entries, and Primeira comes back", async () => {
     const user = userEvent.setup()
-    const { search } = open("?cliente=c-1&data=2026-11-20&pagina=1", {
-      lines: makeLines(60),
+    const { search, asked } = open("?cliente=c-1&data=2026-11-20&pagina=1", {
+      lines: makeLines(120),
     })
     await rows()
-    const next = await screen.findByRole("button", { name: "Próxima" })
-    const previous = screen.getByRole("button", { name: "Anterior" })
-    expect(previous).toHaveAttribute("aria-disabled", "true")
+    expect(screen.getByText("Página 1 de 3")).toBeInTheDocument()
+    expect(button("Primeira")).toHaveAttribute("aria-disabled", "true")
+    expect(button("Anterior")).toHaveAttribute("aria-disabled", "true")
 
-    await user.click(next)
+    await user.click(button("Última"))
 
+    expect(search()).toBe("?cliente=c-1&data=2026-11-20&pagina=3")
+    // The buttons stay while the page loads, so the focus is not lost.
+    expect(button("Última")).toHaveFocus()
+    expect((await rows()).map(plain).at(-1)).toContain("Lançamento 120")
+    expect(await rows()).toHaveLength(20)
+    expect(button("Próxima")).toHaveAttribute("aria-disabled", "true")
+    expect(button("Última")).toHaveAttribute("aria-disabled", "true")
+
+    await user.click(button("Anterior"))
     expect(search()).toBe("?cliente=c-1&data=2026-11-20&pagina=2")
-    expect(await rows()).toHaveLength(10)
-    expect(next).toHaveAttribute("aria-disabled", "true")
-    expect(next).toHaveFocus()
-
-    await user.click(previous)
-    expect(await rows()).toHaveLength(50)
+    await user.click(button("Próxima"))
+    expect(search()).toBe("?cliente=c-1&data=2026-11-20&pagina=3")
+    await user.click(button("Primeira"))
+    expect(search()).toBe("?cliente=c-1&data=2026-11-20&pagina=1")
+    expect(asked("/accounts/a-1/entries", "page").slice(0, 2)).toEqual([
+      "1",
+      "3",
+    ])
   })
 
   test("a page beyond the last one offers the first", async () => {
@@ -286,9 +302,7 @@ describe("the pages of the statement", () => {
     expect(
       await screen.findByText("Nenhum lançamento na página 9.")
     ).toBeInTheDocument()
-    await user.click(
-      screen.getByRole("button", { name: "Ir para a primeira página" })
-    )
+    await user.click(button("Ir para a primeira página"))
 
     expect(search()).toBe("?cliente=c-1&data=2026-11-20&pagina=1")
     expect(await rows()).toHaveLength(2)
