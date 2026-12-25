@@ -53,10 +53,26 @@ public class GetAccountEntriesHandlerTests
         await _ctx.DepositAsync(customer, 50m, new DateOnly(2026, 11, 20));
         await _ctx.DepositAsync(customer, 100m, new DateOnly(2026, 11, 10));
 
-        var lines = await Handler().HandleAsync(new GetAccountEntriesQuery(customer.Id), Ct);
+        var statement = await Handler().HandleAsync(new GetAccountEntriesQuery(customer.Id), Ct);
 
-        Assert.Equal([new DateOnly(2026, 11, 10), new DateOnly(2026, 11, 20)], lines.Select(l => l.BookingDate));
-        Assert.Equal([100m, 50m], lines.Select(l => l.Amount));
+        Assert.Equal([new DateOnly(2026, 11, 10), new DateOnly(2026, 11, 20)], statement.Items.Select(l => l.BookingDate));
+        Assert.Equal([100m, 50m], statement.Items.Select(l => l.Amount));
+    }
+
+    // The total counts every line up to the date, not only the ones on the page.
+    [Fact]
+    public async Task GetEntries_AsOf_IgnoresLaterEntriesAndCountsTheRest()
+    {
+        var customer = _ctx.OpenCustomerAccount("4.1.1.000001");
+        await _ctx.DepositAsync(customer, 10m, new DateOnly(2026, 11, 10));
+        await _ctx.DepositAsync(customer, 20m, new DateOnly(2026, 11, 15));
+        await _ctx.DepositAsync(customer, 30m, new DateOnly(2026, 11, 20));
+
+        var statement = await Handler().HandleAsync(
+            new GetAccountEntriesQuery(customer.Id, AsOf: new DateOnly(2026, 11, 15), Page: 2, PageSize: 1), Ct);
+
+        Assert.Equal(2, statement.TotalItems);
+        Assert.Equal([20m], statement.Items.Select(l => l.Amount));
     }
 
     // (page - 1) * pageSize must fit in an int, or the database gets a negative offset.

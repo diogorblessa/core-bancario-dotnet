@@ -16,25 +16,33 @@ internal sealed class EfJournalEntryRepository(LedgerDbContext db) : IJournalEnt
         db.JournalEntries.AnyAsync(e => e.ReversalOf == entryId, ct);
 
     // Oldest first, like a bank statement. The posting id only breaks ties, so pages never overlap.
-    public async Task<IReadOnlyList<AccountStatementLine>> GetStatementAsync(
+    public async Task<(int TotalItems, IReadOnlyList<AccountStatementLine> Items)> GetStatementAsync(
         Guid accountId,
+        DateOnly? asOf,
         int page,
         int pageSize,
         CancellationToken ct)
     {
-        var rows = await (
+        var lines =
             from e in db.JournalEntries
             from p in e.Postings
-            where p.AccountId == accountId
-            orderby e.BookingDate, e.RecordedAt, p.Id
-            select new { e.Id, e.BookingDate, e.Description, p.Side, p.Amount })
+            where p.AccountId == accountId && (asOf == null || e.BookingDate <= asOf)
+            select new { e.Id, e.BookingDate, e.RecordedAt, e.Description, PostingId = p.Id, p.Side, p.Amount };
+
+        var totalItems = await lines.CountAsync(ct);
+        var rows = await lines
+            .OrderBy(l => l.BookingDate)
+            .ThenBy(l => l.RecordedAt)
+            .ThenBy(l => l.PostingId)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(ct);
 
-        return rows
+        var items = rows
             .Select(r => new AccountStatementLine(r.Id, r.BookingDate, r.Description, r.Side, r.Amount.Amount))
             .ToList();
+
+        return (totalItems, items);
     }
 
     // In recording order. The posting id only breaks ties, so pages never overlap.

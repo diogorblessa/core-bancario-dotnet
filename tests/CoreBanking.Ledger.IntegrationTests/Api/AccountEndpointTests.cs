@@ -58,10 +58,25 @@ public sealed class AccountEndpointTests(SqlServerFixture fixture)
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
-        var line = Assert.Single(json.RootElement.EnumerateArray());
+        Assert.Equal(1, json.RootElement.GetProperty("totalItems").GetInt32());
+        var line = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
         Assert.Equal(deposit.JournalEntryId, line.GetProperty("journalEntryId").GetGuid());
         Assert.Equal("Credit", line.GetProperty("side").GetString());
         Assert.Equal("100.00", line.GetProperty("amount").GetRawText());
+    }
+
+    [Fact]
+    public async Task Get_EntriesAsOfDayBefore_ReturnsNone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var customer = await _client.CreateCustomerAsync(ct);
+        await _client.DepositAsync(customer.AccountId, 100m, ct);
+
+        // Two days back, so the deposit is later in any time zone.
+        var asOf = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-2);
+        var body = await _client.GetStringAsync($"/accounts/{customer.AccountId}/entries?asOf={asOf:yyyy-MM-dd}", ct);
+
+        Assert.Equal("""{"totalItems":0,"items":[]}""", body);
     }
 
     [Fact]

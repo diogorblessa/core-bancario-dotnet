@@ -973,6 +973,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    asOf?: string;
                     page?: number;
                     pageSize?: number;
                 };
@@ -990,7 +991,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AccountStatementLine"][];
+                        "application/json": components["schemas"]["AccountStatementView"];
                     };
                 };
                 /** @description Bad Request */
@@ -1530,6 +1531,11 @@ export interface components {
             description: string;
             side: components["schemas"]["PostingSide"];
             amount: number;
+        };
+        AccountStatementView: {
+            /** Format: int32 */
+            totalItems: number;
+            items: components["schemas"]["AccountStatementLine"][];
         };
         /** @enum {unknown} */
         AccountStatus: "Active" | "Closed";

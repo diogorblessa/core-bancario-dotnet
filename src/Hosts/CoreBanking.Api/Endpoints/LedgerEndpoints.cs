@@ -186,9 +186,9 @@ public static class LedgerEndpoints
         string code, DateOnly? asOf, GetBalanceByCodeHandler handler, CancellationToken ct) =>
         TypedResults.Ok(await handler.HandleAsync(new GetBalanceByCodeQuery(code, asOf), ct));
 
-    private static async Task<Ok<IReadOnlyList<AccountStatementLine>>> GetEntriesAsync(
-        Guid id, GetAccountEntriesHandler handler, CancellationToken ct, int page = 1, int pageSize = 50) =>
-        TypedResults.Ok(await handler.HandleAsync(new GetAccountEntriesQuery(id, page, pageSize), ct));
+    private static async Task<Ok<AccountStatementView>> GetEntriesAsync(
+        Guid id, DateOnly? asOf, GetAccountEntriesHandler handler, CancellationToken ct, int page = 1, int pageSize = 50) =>
+        TypedResults.Ok(await handler.HandleAsync(new GetAccountEntriesQuery(id, asOf, page, pageSize), ct));
 
     // date is required: without it, binding fails with 400 request.invalid.
     private static async Task<Ok<IReadOnlyList<AccountDayEntry>>> GetDayEntriesAsync(

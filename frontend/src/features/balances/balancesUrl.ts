@@ -1,6 +1,6 @@
 import { isDate, todayInSaoPaulo } from "@/lib/dates"
 
-/** What the address says. The date is the balance's; the page, the statement's. */
+/** What the address says. The balance and the statement go up to the end of the date; the page is the statement's. */
 export type BalancesUrlState = {
   customerId: string | null
   date: string

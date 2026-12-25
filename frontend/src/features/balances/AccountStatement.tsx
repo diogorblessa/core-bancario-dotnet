@@ -26,47 +26,36 @@ const useIsNarrow = () => useMediaQuery("(width < 40rem)")
 
 export function AccountStatement({
   accountId,
+  date,
   page,
   onPageChange,
 }: {
   accountId: string
+  date: string
   page: number
   onPageChange: (page: number) => void
 }) {
-  const { lines, error, refetch, hasNextPage } = useStatement(accountId, page)
+  const { lines, totalItems, lastPage, error, refetch } = useStatement(
+    accountId,
+    date,
+    page
+  )
 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h3 className="text-base font-semibold">Extrato</h3>
-        {(page > 1 || hasNextPage) && (
-          <div className="flex items-center gap-2">
-            <span role="status" className="text-muted-foreground tabular-nums">
-              Página {page}
-            </span>
-            <Button
-              variant="outline"
-              disabled={page === 1}
-              focusableWhenDisabled
-              onClick={() => onPageChange(page - 1)}
-            >
-              Anterior
-            </Button>
-            <Button
-              variant="outline"
-              disabled={!hasNextPage}
-              focusableWhenDisabled
-              onClick={() => onPageChange(page + 1)}
-            >
-              Próxima
-            </Button>
-          </div>
+        {lastPage !== undefined && lastPage > 1 && page <= lastPage && (
+          <Pages page={page} lastPage={lastPage} onChange={onPageChange} />
         )}
       </div>
-      <p className="text-muted-foreground">
-        Todos os lançamentos da conta, do mais antigo ao mais recente. A data
-        escolhida acima só muda o saldo.
-      </p>
+      {totalItems !== undefined && totalItems > 0 && (
+        <p className="text-muted-foreground">
+          {totalItems === 1
+            ? `1 lançamento até ${formatDate(date)}.`
+            : `${totalItems.toLocaleString("pt-BR")} lançamentos até ${formatDate(date)}, do mais antigo ao mais recente.`}
+        </p>
+      )}
       {error ? (
         <ErrorState error={error} onRetry={() => void refetch()} />
       ) : !lines ? (
@@ -75,12 +64,12 @@ export function AccountStatement({
         <Empty>
           <EmptyHeader>
             <EmptyTitle>
-              {page === 1
-                ? "Nenhum lançamento nesta conta."
+              {totalItems === 0
+                ? `Nenhum lançamento até ${formatDate(date)}.`
                 : `Nenhum lançamento na página ${page}.`}
             </EmptyTitle>
           </EmptyHeader>
-          {page > 1 && (
+          {totalItems !== 0 && (
             <EmptyContent>
               <Button onClick={() => onPageChange(1)}>
                 Ir para a primeira página
@@ -91,6 +80,44 @@ export function AccountStatement({
       ) : (
         <Lines lines={lines} />
       )}
+    </div>
+  )
+}
+
+function Pages({
+  page,
+  lastPage,
+  onChange,
+}: {
+  page: number
+  lastPage: number
+  onChange: (page: number) => void
+}) {
+  const buttons = [
+    { label: "Primeira", to: 1, disabled: page === 1 },
+    { label: "Anterior", to: page - 1, disabled: page === 1 },
+    { label: "Próxima", to: page + 1, disabled: page === lastPage },
+    { label: "Última", to: lastPage, disabled: page === lastPage },
+  ]
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span role="status" className="text-muted-foreground tabular-nums">
+        Página {page} de {lastPage}
+      </span>
+      <div className="flex gap-1">
+        {buttons.map(({ label, to, disabled }) => (
+          <Button
+            key={label}
+            variant="outline"
+            disabled={disabled}
+            focusableWhenDisabled
+            onClick={() => onChange(to)}
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
     </div>
   )
 }

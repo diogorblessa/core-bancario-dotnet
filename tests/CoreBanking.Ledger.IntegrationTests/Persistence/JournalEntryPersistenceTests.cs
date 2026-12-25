@@ -85,11 +85,28 @@ public sealed class JournalEntryPersistenceTests(SqlServerFixture fixture)
         var later = await scope.DepositAsync(accountId, 50m, Today, ct);
         var earlier = await scope.DepositAsync(accountId, 100m, Today.AddDays(-1), ct);
 
-        var lines = await scope.Entries.GetStatementAsync(accountId, page: 1, pageSize: 50, ct);
+        var (totalItems, lines) = await scope.Entries.GetStatementAsync(accountId, asOf: null, page: 1, pageSize: 50, ct);
 
+        Assert.Equal(2, totalItems);
         Assert.Equal([earlier.JournalEntryId, later.JournalEntryId], lines.Select(l => l.JournalEntryId));
         Assert.Equal([100m, 50m], lines.Select(l => l.Amount));
         Assert.All(lines, l => Assert.Equal(PostingSide.Credit, l.Side));
         Assert.All(lines, l => Assert.Equal("Depósito", l.Description));
+    }
+
+    [Fact]
+    public async Task Statement_AsOf_CountsAndPagesOnlyUpToTheDate()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var scope = fixture.CreateScope();
+        var accountId = (await scope.CreateCustomerAsync(ct)).AccountId;
+        await scope.DepositAsync(accountId, 10m, Today.AddDays(-2), ct);
+        var onTheDate = await scope.DepositAsync(accountId, 20m, Today.AddDays(-1), ct);
+        await scope.DepositAsync(accountId, 30m, Today, ct);
+
+        var (totalItems, lines) = await scope.Entries.GetStatementAsync(accountId, Today.AddDays(-1), page: 2, pageSize: 1, ct);
+
+        Assert.Equal(2, totalItems);
+        Assert.Equal([onTheDate.JournalEntryId], lines.Select(l => l.JournalEntryId));
     }
 }

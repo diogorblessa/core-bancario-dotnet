@@ -136,10 +136,11 @@ function Account({
         accountId={customer.accountId}
         date={url.date}
         today={today}
-        onDateChange={(date) => go({ date })}
+        onDateChange={(date) => go({ date, page: 1 })}
       />
       <AccountStatement
         accountId={customer.accountId}
+        date={url.date}
         page={url.page}
         onPageChange={(page) => go({ page })}
       />
