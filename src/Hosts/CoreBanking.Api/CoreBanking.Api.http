@@ -82,6 +82,10 @@ Idempotency-Key: exemplo-cadastro-bruno
   "document": "111.444.777-35"
 }
 
+### Procura a Ana por parte do nome: a conta de depósito dela, com o CPF mascarado
+GET {{baseUrl}}/customers?search=souza&page=1&pageSize=20
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
+
 ### Depósito de 1.000,00 para a Ana, com data contábil retroativa (período aberto)
 POST {{baseUrl}}/deposits
 Authorization: Bearer {{opsToken.response.body.$.access_token}}

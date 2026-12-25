@@ -169,11 +169,12 @@ Cada projeto de teste grava um arquivo `.cobertura.xml` em `TestResults/`. Os te
 
 ## Usando a API
 
-O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.http) traz um fluxo completo para a extensão REST Client do VS Code: cadastra dois clientes, deposita, transfere, consulta o saldo numa data, estorna, fecha um período, concede e paga um empréstimo e provoca os erros mais comuns. As primeiras requisições pegam os tokens que as outras usam. Execute as requisições de cima para baixo, com o `docker compose up` rodando. A última seção é à parte: é o passo do estorno no [roteiro do relatório regulatório](#roteiro-arquivo-no-bucket-e-relatório-recusado), num banco com a carteira fictícia.
+O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.http) traz um fluxo completo para a extensão REST Client do VS Code: cadastra dois clientes, procura um pelo nome, deposita, transfere, consulta o saldo numa data, estorna, fecha um período, concede e paga um empréstimo e provoca os erros mais comuns. As primeiras requisições pegam os tokens que as outras usam. Execute as requisições de cima para baixo, com o `docker compose up` rodando. A última seção é à parte: é o passo do estorno no [roteiro do relatório regulatório](#roteiro-arquivo-no-bucket-e-relatório-recusado), num banco com a carteira fictícia.
 
 | Método e rota | O que faz | Sucesso |
 |---|---|---|
 | `POST /customers` | Cadastra o cliente (nome e CPF) e abre a conta de depósito dele | `201` com `customerId`, `accountId`, `accountCode` |
+| `GET /customers?search=&page=1&pageSize=50` | Clientes com a conta de depósito, em ordem de nome (até 200 por página). `search` é opcional e procura uma parte do nome, sem diferenciar maiúsculas nem acentos | `200` com `totalItems` e `items`: `customerId`, `name`, `document` (CPF mascarado, `***.456.789-**`), `accountId`, `accountCode` e `accountStatus` |
 | `POST /deposits` | Depósito numa conta de cliente | `201` com `journalEntryId` |
 | `POST /withdrawals` | Saque de uma conta de cliente | `201` com `journalEntryId` |
 | `POST /transfers` | Transferência entre duas contas de cliente | `201` com `journalEntryId` |

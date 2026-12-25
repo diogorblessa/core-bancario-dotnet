@@ -68,6 +68,9 @@ public static class LedgerEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        app.MapGet("/customers", ListCustomersAsync)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
         app.MapGet("/periods/{period}", GetPeriodAsync)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
         app.MapGet("/accounts/{id:guid}/balance", GetBalanceAsync)
@@ -160,6 +163,10 @@ public static class LedgerEndpoints
             StatusCodes.Status200OK,
             (handler, token) => handler.HandleAsync(new CloseAccountingPeriodCommand(period), token),
             ct);
+
+    private static async Task<Ok<CustomerListView>> ListCustomersAsync(
+        string? search, ListCustomersHandler handler, CancellationToken ct, int page = 1, int pageSize = 50) =>
+        TypedResults.Ok(await handler.HandleAsync(new ListCustomersQuery(search, page, pageSize), ct));
 
     private static async Task<Ok<AccountingPeriodView>> GetPeriodAsync(
         string period, GetAccountingPeriodHandler handler, CancellationToken ct) =>

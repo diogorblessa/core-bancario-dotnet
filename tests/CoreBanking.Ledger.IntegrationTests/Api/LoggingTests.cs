@@ -85,6 +85,28 @@ public sealed class LoggingTests(SqlServerFixture fixture)
             r.Exception is SecurityTokenExpiredException && ScopeValue(r, "RequestPath") == "/periods/2998-07");
     }
 
+    // The CPF stays out of the logs, also when someone types it in the search: the URL of a GET is easy to log by accident.
+    [Fact]
+    public async Task CreateAndListCustomers_NeverLogDocument()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var document = TestCpf.Next();
+        var formatted = $"{document[..3]}.{document[3..6]}.{document[6..9]}-{document[9..]}";
+        var name = $"Cliente Log {Guid.NewGuid():N}";
+        await _client.CreateCustomerAsync(name, document, ct);
+
+        foreach (var search in new[] { name, document, formatted })
+        {
+            var response = await _client.GetAsync($"/customers?search={Uri.EscapeDataString(search)}", ct);
+            response.EnsureSuccessStatusCode();
+        }
+
+        var records = Records();
+        Assert.NotEmpty(records);
+        Assert.DoesNotContain(records, r => AllText(r).Contains(document, StringComparison.Ordinal));
+        Assert.DoesNotContain(records, r => AllText(r).Contains(formatted, StringComparison.Ordinal));
+    }
+
     private IReadOnlyList<FakeLogRecord> Records() => fixture.ApiServices.GetFakeLogCollector().GetSnapshot();
 
     private Task<HttpResponseMessage> PostAsync(string path, object body, string key, CancellationToken ct)
@@ -106,4 +128,18 @@ public sealed class LoggingTests(SqlServerFixture fixture)
             .Where(pair => pair.Key == name)
             .Select(pair => pair.Value?.ToString())
             .FirstOrDefault();
+
+    // Everything the console formatter writes: the message, its fields, the exception and the scopes.
+    private static string AllText(FakeLogRecord record) =>
+        string.Join(
+            '\n',
+            [
+                record.Message,
+                record.Exception?.ToString(),
+                .. record.StructuredState?.Select(pair => pair.Value) ?? [],
+                .. record.Scopes
+                    .OfType<IEnumerable<KeyValuePair<string, object?>>>()
+                    .SelectMany(scope => scope)
+                    .Select(pair => pair.Value?.ToString()),
+            ]);
 }

@@ -11,10 +11,13 @@ namespace CoreBanking.Ledger.IntegrationTests.Api;
 // Setup steps shared by the endpoint tests, each done through the API itself.
 internal static class LedgerApiCalls
 {
-    public static async Task<CustomerCreated> CreateCustomerAsync(this HttpClient client, CancellationToken ct)
+    public static Task<CustomerCreated> CreateCustomerAsync(this HttpClient client, CancellationToken ct) =>
+        client.CreateCustomerAsync("Cliente Fictício", TestCpf.Next(), ct);
+
+    public static async Task<CustomerCreated> CreateCustomerAsync(
+        this HttpClient client, string name, string document, CancellationToken ct)
     {
-        var response = await client.PostAsJsonAsync(
-            "/customers", new { name = "Cliente Fictício", document = TestCpf.Next() }, ct);
+        var response = await client.PostAsJsonAsync("/customers", new { name, document }, ct);
         response.EnsureSuccessStatusCode();
 
         return (await response.Content.ReadFromJsonAsync<CustomerCreated>(ct))!;
