@@ -191,6 +191,11 @@ export function ReconciliationPage() {
               <span className="tabular-nums">
                 1–{formatCount(items.length)} de {formatCount(view.totalItems)}
               </span>
+              {list.hasNextPageFailed && (
+                <span role="alert" className="text-destructive">
+                  Não foi possível carregar mais itens. Tente de novo.
+                </span>
+              )}
               {list.hasNextPage && (
                 <Button
                   variant="outline"

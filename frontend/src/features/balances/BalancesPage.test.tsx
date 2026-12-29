@@ -295,6 +295,17 @@ describe("the pages of the statement", () => {
     ])
   })
 
+  test("a long statement shows the pages with the thousands separator", async () => {
+    open("?cliente=c-1&pagina=1234", {
+      "/accounts/a-1/entries": () =>
+        Response.json({ totalItems: 1_284_000, items: makeLines(50) }),
+    })
+
+    expect(
+      await screen.findByText("Página 1.234 de 25.680")
+    ).toBeInTheDocument()
+  })
+
   test("a page beyond the last one offers the first", async () => {
     const user = userEvent.setup()
     const { search } = open("?cliente=c-1&data=2026-11-20&pagina=9")

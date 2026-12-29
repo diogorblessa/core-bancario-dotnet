@@ -182,6 +182,36 @@ describe("the list", () => {
     ).toEqual(["1", "2"])
   })
 
+  test("the next page that does not load says so, and Carregar mais tries again", async () => {
+    const user = userEvent.setup()
+    const many = Array.from({ length: 201 }, (_, i) =>
+      makeItem({ externalReference: `R-${i}` })
+    )
+    let isDown = true
+    const { clients } = fakeApi({
+      "/reconciliations": (query) =>
+        isDown && query.get("page") === "2"
+          ? problem(403, "auth.forbidden")
+          : Response.json(reconciliationAnswer(many, query)),
+      "/periods/2026-11": () => problem(403, "auth.forbidden"),
+    })
+    show("?data=2026-11-20", clients)
+    await panel()
+    const message = "Não foi possível carregar mais itens. Tente de novo."
+    expect(screen.queryByText(message)).not.toBeInTheDocument()
+
+    await user.click(screen.getByText("Carregar mais"))
+
+    expect(await screen.findByText(message)).toHaveAttribute("role", "alert")
+    expect(screen.getByText("1–200 de 201")).toBeInTheDocument()
+
+    isDown = false
+    await user.click(screen.getByText("Carregar mais"))
+
+    expect(await screen.findByText("1–201 de 201")).toBeInTheDocument()
+    expect(screen.queryByText(message)).not.toBeInTheDocument()
+  })
+
   test("says to the screen reader how many items the tab has", async () => {
     const user = userEvent.setup()
     open("?data=2026-11-20", oneOfEach)
