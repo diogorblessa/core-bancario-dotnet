@@ -884,6 +884,45 @@
         }
       }
     },
+    "/periods": {
+      "get": {
+        "tags": [
+          "LedgerEndpoints"
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountingCalendarView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/periods/{period}": {
       "get": {
         "tags": [
@@ -1704,6 +1743,28 @@
           "amount": {
             "multipleOf": 0.01,
             "type": "number"
+          }
+        }
+      },
+      "AccountingCalendarView": {
+        "required": [
+          "nextToClose",
+          "nextToCloseHasEnded",
+          "periods"
+        ],
+        "type": "object",
+        "properties": {
+          "nextToClose": {
+            "type": "string"
+          },
+          "nextToCloseHasEnded": {
+            "type": "boolean"
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountingPeriodView"
+            }
           }
         }
       },

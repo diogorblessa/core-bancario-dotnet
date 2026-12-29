@@ -182,6 +182,7 @@ O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.htt
 | `POST /journal-entries/{id}/reversal` | Estorna um lançamento com um lançamento inverso | `201` com o `journalEntryId` do estorno |
 | `POST /accounts/{id}/close` | Encerra uma conta de cliente com saldo zero | `204` |
 | `POST /periods/{yyyy-MM}/close` | Fecha o período contábil | `200` com `period`, `isClosed` |
+| `GET /periods` | Períodos contábeis, do mês atual ao primeiro do calendário, e o próximo a fechar | `200` com `nextToClose`, `nextToCloseHasEnded` e `periods`: `period` e `isClosed` |
 | `GET /periods/{yyyy-MM}` | Situação de um período | `200` |
 | `GET /accounts/{id}/balance?asOf=yyyy-MM-dd` | Saldo hoje ou numa data passada | `200` com `balance` |
 | `GET /accounts/{id}/entries?asOf=yyyy-MM-dd&page=1&pageSize=50` | Extrato paginado (até 200 por página), do lançamento mais antigo ao mais recente. Com `asOf`, só até a data, como o saldo; sem ela, todos | `200` com `totalItems` e `items` |

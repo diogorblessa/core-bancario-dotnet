@@ -51,7 +51,7 @@ public sealed class AccountingCalendar
             throw new DomainException("period.out_of_order", $"The next period to close is {NextToClose}.");
         }
 
-        if (period.EndDate >= today)
+        if (!period.HasEnded(today))
         {
             throw new DomainException("period.not_ended", $"Period {period} has not ended yet.");
         }

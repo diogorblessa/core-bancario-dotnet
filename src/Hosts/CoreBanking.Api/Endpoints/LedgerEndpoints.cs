@@ -73,6 +73,7 @@ public static class LedgerEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
         app.MapGet("/customers/{id:guid}", GetCustomerAsync)
             .ProducesProblem(StatusCodes.Status404NotFound);
+        app.MapGet("/periods", ListPeriodsAsync);
         app.MapGet("/periods/{period}", GetPeriodAsync)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
         app.MapGet("/accounts/{id:guid}/balance", GetBalanceAsync)
@@ -173,6 +174,10 @@ public static class LedgerEndpoints
     private static async Task<Ok<CustomerListItem>> GetCustomerAsync(
         Guid id, GetCustomerHandler handler, CancellationToken ct) =>
         TypedResults.Ok(await handler.HandleAsync(new GetCustomerQuery(id), ct));
+
+    private static async Task<Ok<AccountingCalendarView>> ListPeriodsAsync(
+        ListAccountingPeriodsHandler handler, CancellationToken ct) =>
+        TypedResults.Ok(await handler.HandleAsync(ct));
 
     private static async Task<Ok<AccountingPeriodView>> GetPeriodAsync(
         string period, GetAccountingPeriodHandler handler, CancellationToken ct) =>
