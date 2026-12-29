@@ -529,7 +529,7 @@ O Terraform de [`infra/bootstrap`](infra/bootstrap) é aplicado uma vez, da máq
 - **os repositórios de imagens (ECR),** com tags imutáveis. Vazios, não têm custo;
 - **o acesso do GitHub Actions,** por OIDC, sem chave de acesso guardada. Cada environment deste repositório assume uma role:
   - `aws`, que exige aprovação, assume a `core-bancario-deploy`, que cria e apaga;
-  - `aws-teardown`, a salvaguarda que apaga tudo sozinha, sem aprovação, assume a `core-bancario-teardown`, que só lê e apaga.
+  - `aws-teardown`, a salvaguarda que apaga tudo sozinha, sem aprovação, assume a `core-bancario-teardown`, que só lê e apaga. Só a `main` pode usá-lo.
 
 As permissões das duas se limitam aos recursos com o prefixo `core-bancario` ou, onde a AWS não aceita nome, com a tag do projeto. As roles que o deploy cria para os containers precisam levar o limite `core-bancario-task-boundary`; sem ele, quem cria roles poderia dar a si mesmo acesso de administrador.
 
@@ -565,7 +565,7 @@ As permissões das duas se limitam aos recursos com o prefixo `core-bancario` ou
    rm terraform.tfstate*
    ```
 
-4. No GitHub, crie os environments `aws` (com aprovação obrigatória) e `aws-teardown` (com espera de 240 minutos), os dois só para as branches `main` e `ci/aws-*`, e grave os segredos com as saídas do Terraform: `TF_STATE_BUCKET` (`state_bucket`) nos dois, `AWS_DEPLOY_ROLE_ARN` (`deploy_role_arn`) no `aws` e `AWS_TEARDOWN_ROLE_ARN` (`teardown_role_arn`) no `aws-teardown`.
+4. No GitHub, crie os environments `aws` (com aprovação obrigatória, para as branches `main` e `ci/aws-*`) e `aws-teardown` (com espera de 240 minutos, só para a `main`, que recebe código apenas por PR) e grave os segredos com as saídas do Terraform: `TF_STATE_BUCKET` (`state_bucket`) nos dois, `AWS_DEPLOY_ROLE_ARN` (`deploy_role_arn`) no `aws` e `AWS_TEARDOWN_ROLE_ARN` (`teardown_role_arn`) no `aws-teardown`.
 
 5. Em outro repositório, troque o `github_subject` do [`github-oidc.tf`](infra/bootstrap/github-oidc.tf) antes de aplicar. O valor vem de `gh api repos/<dono>/<repositório>/actions/oidc/customization/sub`.
 

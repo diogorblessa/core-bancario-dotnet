@@ -107,7 +107,8 @@ data "aws_iam_policy_document" "teardown" {
     resources = ["arn:aws:ec2:${local.region}:${local.account_id}:network-interface/*"]
   }
 
-  # Everything whose ARN carries the project's name. UpdateService brings a service to zero tasks before its deletion.
+  # Everything whose ARN carries the project's name. No permission to change an ECS service (they need force_delete) nor to
+  # read a secret (the destroy runs with -refresh=false).
   statement {
     sid = "DeleteByName"
     actions = [
@@ -116,7 +117,6 @@ data "aws_iam_policy_document" "teardown" {
       "ecs:DeleteService",
       "ecs:DeleteTaskDefinitions",
       "ecs:StopTask",
-      "ecs:UpdateService",
       "elasticloadbalancing:Delete*",
       "logs:DeleteLogGroup",
       "logs:ListTagsForResource",
@@ -130,7 +130,6 @@ data "aws_iam_policy_document" "teardown" {
       "secretsmanager:DeleteSecret",
       "secretsmanager:DescribeSecret",
       "secretsmanager:GetResourcePolicy",
-      "secretsmanager:GetSecretValue",
     ]
     resources = concat(
       ["arn:aws:cloudfront::${local.account_id}:function/${local.project}-*"],
@@ -149,7 +148,8 @@ data "aws_iam_policy_document" "teardown" {
     )
   }
 
-  # S3 has no separate permission to remove the public access block, the encryption or the ownership controls.
+  # S3 has no separate permission to remove the public access block, the encryption or the ownership controls. The
+  # objects can be deleted, not read.
   statement {
     sid = "DeleteBuckets"
     actions = [
@@ -157,8 +157,13 @@ data "aws_iam_policy_document" "teardown" {
       "s3:DeleteBucketPolicy",
       "s3:DeleteObject",
       "s3:DeleteObjectVersion",
-      "s3:Get*",
-      "s3:List*",
+      "s3:GetAccelerateConfiguration",
+      "s3:GetBucket*",
+      "s3:GetEncryptionConfiguration",
+      "s3:GetLifecycleConfiguration",
+      "s3:GetReplicationConfiguration",
+      "s3:ListBucket",
+      "s3:ListBucketVersions",
       "s3:PutBucketOwnershipControls",
       "s3:PutBucketPublicAccessBlock",
       "s3:PutEncryptionConfiguration",
@@ -209,6 +214,9 @@ data "aws_iam_policy_document" "teardown" {
       "s3:GetObject",
       "s3:PutObject",
     ]
-    resources = ["${aws_s3_bucket.state.arn}/aws/*"]
+    resources = [
+      "${aws_s3_bucket.state.arn}/aws/terraform.tfstate",
+      "${aws_s3_bucket.state.arn}/aws/terraform.tfstate.tflock",
+    ]
   }
 }
