@@ -35,7 +35,7 @@ Quem chama as APIs:
 
 - **Quem vê o CPF completo:** o worker, no `GET /loans`, porque o arquivo regulatório exige os 11 dígitos. O download do arquivo, que entra com a tela de relatórios, será só do supervisor.
 - **Recusas com o mesmo formato dos outros erros:** `401 auth.unauthenticated` (sem token ou token inválido) e `403 auth.forbidden` (token válido, papel errado), em ProblemDetails.
-- **Rastro:** os logs de cada requisição autenticada levam o `UserId` (`sub`) e o `ClientId` (`azp`). Quando um token é recusado, o corpo da resposta não diz o motivo: o header `WWW-Authenticate` traz um resumo, como manda o padrão do OAuth, e o log traz o erro completo.
+- **Rastro:** cada requisição autenticada, aceita ou recusada, gera uma linha de log com o método, o caminho, o status, o `UserId` (`sub`) e o `ClientId` (`azp`). Quando um token é recusado, o corpo da resposta não diz o motivo: o header `WWW-Authenticate` traz um resumo, como manda o padrão do OAuth, e o log traz o erro completo.
 
 ## Alternativas consideradas
 
@@ -54,5 +54,5 @@ Quem chama as APIs:
 - **Sem MFA, recuperação de senha nem cadastro de usuários.** O Keycloak oferece os três, mas o realm de demonstração não os configura.
 - **O papel vale para tudo:** o `operator` movimenta qualquer conta. É o certo para um back office. Um cliente final acessando a própria conta exigiria conferir o dono em cada rota.
 - **O cliente de operações acumula `operator` e `supervisor`,** porque a carteira fictícia lança e fecha períodos. Fora de uma demonstração, seriam dois clientes.
-- **A chave de idempotência continua global.** O [ADR 0007](0007-idempotencia-por-chave-na-mesma-transacao.md) previa combiná-la com o cliente autenticado. Hoje só um cliente grava, então não há com quem colidir. Um segundo cliente de escrita torna a mudança necessária.
+- **A chave de idempotência continua global.** O [ADR 0007](0007-idempotencia-por-chave-na-mesma-transacao.md) previa combiná-la com o cliente autenticado. Hoje só um cliente grava lançamentos, o `core-banking-operations`. O frontend usa a chave apenas no fechamento de período, com um UUID. Um segundo cliente que grave lançamentos torna a mudança necessária.
 - **Nenhum teste de integração depende do Keycloak.** Os testes assinam os próprios tokens com uma chave criada no processo, e o CI faz um fluxo com um token real no compose.

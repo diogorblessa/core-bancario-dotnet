@@ -87,7 +87,7 @@ Cada database do sistema tem dois logins: o do migrator, que altera o schema, e 
 | `keycloak` | `keycloak` | `db_owner` da database, sem acesso às outras duas |
 
 - As permissões ficam em papéis de banco (`ledger_writer`, `credit_writer` e `reconciliation_writer`), e o `GRANT` e o `DENY` de cada papel vêm das migrations. O `db-init` ([`db/init/init.sql`](db/init/init.sql)) cria as databases, os logins, os usuários e os papéis que faltarem, e coloca cada usuário no seu papel. Assim as mesmas migrations valem em outro ambiente, com outros logins e senhas.
-- No ledger, o `DENY UPDATE, DELETE` em `JournalEntries` e `Postings` vence a permissão do schema. Um lançamento gravado não muda: uma correção é um estorno. Fora dessas duas tabelas, a API só apaga as chaves de idempotência vencidas.
+- No ledger, o `DENY UPDATE, DELETE` em `JournalEntries` e `Postings` vence a permissão do schema. Um lançamento gravado não muda: uma correção é um estorno. A API também só tem `DELETE` numa tabela dos schemas `ledger` e `credit`, a das chaves de idempotência, para apagar as vencidas.
 - Nos três schemas, o login da aplicação também não grava no `__EFMigrationsHistory`, onde o migrator registra as migrations que já aplicou: apagar uma linha quebraria o próximo deploy, e inserir uma faria o migrator pular uma migration.
 
 ### Login local
@@ -243,7 +243,7 @@ Os erros de requisição e de negócio saem como ProblemDetails ([RFC 9457](http
 }
 ```
 
-Os logs da API saem em JSON no console (`docker compose logs api`). O `TraceId` de cada linha de log é o trecho do meio do `traceId` da resposta (`544de755…` no exemplo), então um erro devolvido ao cliente leva direto às linhas de log daquela requisição. As escritas também registram a `IdempotencyKey`, e toda requisição autenticada, o usuário (`UserId`, o `sub` do token) e o cliente (`ClientId`, o `azp`). Quando um token é recusado, o header `WWW-Authenticate` da resposta traz um resumo do motivo, e o log, o erro completo. O serviço de conciliação loga no mesmo formato (`docker compose logs reconciliation`), e cada mensagem que vai para a DLQ gera uma linha `Error`.
+Os logs da API saem em JSON no console (`docker compose logs api`). O `TraceId` de cada linha de log é o trecho do meio do `traceId` da resposta (`544de755…` no exemplo), então um erro devolvido ao cliente leva direto às linhas de log daquela requisição. As escritas também registram a `IdempotencyKey`. Toda requisição autenticada gera uma linha com o método, o caminho, o status, o usuário (`UserId`, o `sub` do token) e o cliente (`ClientId`, o `azp`), inclusive as leituras e as recusas. A query string fica de fora, porque a busca de clientes pode trazer um CPF. Quando um token é recusado, o header `WWW-Authenticate` da resposta traz um resumo do motivo, e o log, o erro completo. O serviço de conciliação loga no mesmo formato (`docker compose logs reconciliation`), e cada mensagem que vai para a DLQ gera uma linha `Error`.
 
 ### Documentação da API
 
@@ -526,12 +526,12 @@ O Terraform de [`infra/bootstrap`](infra/bootstrap) é aplicado uma vez, da máq
 
 - **o orçamento, antes de qualquer outro recurso:** US$ 10 por mês, com alertas por e-mail em US$ 5, 8 e 10 sobre o custo real, sem descontar créditos nem reembolsos. O orçamento avisa, mas não bloqueia o gasto;
 - **o bucket do estado do Terraform,** com versionamento, criptografia e bloqueio de acesso público;
-- **os repositórios de imagens (ECR),** com tags imutáveis. Vazios, não têm custo;
+- **os repositórios de imagens (ECR),** com tags imutáveis e busca de vulnerabilidades em cada imagem enviada. Vazios, não têm custo;
 - **o acesso do GitHub Actions,** por OIDC, sem chave de acesso guardada. Cada environment deste repositório assume uma role:
   - `aws`, que exige aprovação, assume a `core-bancario-deploy`, que cria e apaga;
   - `aws-teardown`, a salvaguarda que apaga tudo sozinha, sem aprovação, assume a `core-bancario-teardown`, que só lê e apaga. Só a `main` pode usá-lo.
 
-As permissões das duas se limitam aos recursos com o prefixo `core-bancario` ou, onde a AWS não aceita nome, com a tag do projeto. As roles que o deploy cria para os containers precisam levar o limite `core-bancario-task-boundary`; sem ele, quem cria roles poderia dar a si mesmo acesso de administrador.
+As permissões das duas se limitam aos recursos com o prefixo `core-bancario` ou, onde a AWS não aceita nome, com a tag do projeto. Além das leituras, três permissões de escrita valem para a conta inteira: sobre as definições de task do ECS, os controles de acesso à origem do CloudFront e as interfaces de rede, que o broker cria. Por isso a conta deve ser só deste projeto. As roles que o deploy cria para os containers precisam levar o limite `core-bancario-task-boundary`; sem ele, quem cria roles poderia dar a si mesmo acesso de administrador.
 
 ### Aplicar numa conta
 
@@ -565,11 +565,11 @@ As permissões das duas se limitam aos recursos com o prefixo `core-bancario` ou
    rm terraform.tfstate*
    ```
 
-4. No GitHub, crie os environments `aws` (com aprovação obrigatória, para as branches `main` e `ci/aws-*`) e `aws-teardown` (com espera de 240 minutos, só para a `main`, que recebe código apenas por PR) e grave os segredos com as saídas do Terraform: `TF_STATE_BUCKET` (`state_bucket`) nos dois, `AWS_DEPLOY_ROLE_ARN` (`deploy_role_arn`) no `aws` e `AWS_TEARDOWN_ROLE_ARN` (`teardown_role_arn`) no `aws-teardown`.
+4. No GitHub, crie os environments `aws` (com aprovação obrigatória, para as branches `main` e `ci/aws-*`) e `aws-teardown` (com espera de 240 minutos, só para a `main`, que recebe código apenas por PR) e grave os segredos com as saídas do Terraform: `TF_STATE_BUCKET` (`state_bucket`) nos dois, `AWS_DEPLOY_ROLE_ARN` (`deploy_role_arn`) e `AWS_DEPLOY_ROLE_ID` (`deploy_role_id`) no `aws` e `AWS_TEARDOWN_ROLE_ARN` (`teardown_role_arn`) no `aws-teardown`.
 
 5. Em outro repositório, troque o `github_subject` do [`github-oidc.tf`](infra/bootstrap/github-oidc.tf) antes de aplicar. O valor vem de `gh api repos/<dono>/<repositório>/actions/oidc/customization/sub`.
 
-O workflow [`aws-deploy.yml`](.github/workflows/aws-deploy.yml) é disparado à mão. Por enquanto ele só assume a role e mostra a identidade, com o ID da conta mascarado.
+O workflow [`aws-deploy.yml`](.github/workflows/aws-deploy.yml) é disparado à mão. Por enquanto ele só assume a role e mostra a identidade, com o ID da conta mascarado. O ID interno da role também é mascarado, porque o número da conta pode ser calculado a partir dele.
 
 ## Regras de negócio e códigos de erro
 
@@ -638,7 +638,9 @@ Os códigos `entry.unbalanced`, `entry.too_few_postings`, `posting.invalid_side`
 - **Um relay por instância da API:** duas instâncias publicariam as mesmas mensagens. O inbox da conciliação absorve as cópias, mas o tráfego dobra ([ADR 0010](docs/adr/0010-mensageria-com-rabbitmq-client.md)).
 - **RabbitMQ de um nó só, com filas `classic` e um usuário para os dois serviços.** O que mudaria em produção está no ADR 0010.
 - **Divergência depois de estornar uma concessão ou um pagamento:** o ledger aceita o estorno, mas o Credit não fica sabendo, e não há no Credit uma função de ajuste. Do mês do estorno em diante, a carteira não fecha com a conta `1.6.1`, e todo relatório é recusado com `position.ledger_mismatch`. O worker agendado tenta de novo a cada dia e registra o erro. Para recomeçar a demonstração, apague o volume (`docker compose down -v`). Em produção, o estorno de uma operação de crédito passaria pelo próprio Credit ([ADR 0012](docs/adr/0012-integracao-credit-ledger-por-idempotencia.md)).
-- As dívidas técnicas estão listadas nas auditorias da [fase 1](docs/auditoria/2026-12-07-auditoria-fase-1.md), da [fase 2](docs/auditoria/2026-12-19-auditoria-fase-2.md) e da [fase 3](docs/auditoria/2026-12-23-auditoria-fase-3.md). A fase 2 resolveu o DEBT-003 (outbox pronto para o relay), o DEBT-004 (índices de leitura) e o DEBT-006 (retenção da idempotência), e a correção da auditoria dela resolveu o DEBT-011 (custo da conciliação por volume) e o DEBT-012 (testes de arquitetura dos hosts). A fase 3 resolveu o DEBT-001 (idempotência fora do host HTTP), e a correção da auditoria dela resolveu do DEBT-013 ao DEBT-016 (espera da trava do contrato, conferências do relatório, meses sem arquivo no modo agendado e chave já lançada com outro pedido). A fase 4 resolveu o DEBT-005 (`CHECK` constraints) e o DEBT-007 (logins separados no banco).
+- **Sem limite de requisições nas APIs:** um token válido pode chamá-las quantas vezes quiser. A lista de relatórios é a mais cara, com uma chamada ao S3 por arquivo.
+- **O refresh token do frontend pode ser reutilizado** até a sessão acabar (DEBT-021). Ele fica só na memória da página e deixa de valer no logout.
+- As dívidas técnicas estão listadas nas auditorias da [fase 1](docs/auditoria/2026-12-07-auditoria-fase-1.md), da [fase 2](docs/auditoria/2026-12-19-auditoria-fase-2.md), da [fase 3](docs/auditoria/2026-12-23-auditoria-fase-3.md) e da [fase 4](docs/auditoria/2026-12-29-auditoria-fase-4.md). A fase 2 resolveu o DEBT-003 (outbox pronto para o relay), o DEBT-004 (índices de leitura) e o DEBT-006 (retenção da idempotência), e a correção da auditoria dela resolveu o DEBT-011 (custo da conciliação por volume) e o DEBT-012 (testes de arquitetura dos hosts). A fase 3 resolveu o DEBT-001 (idempotência fora do host HTTP), e a correção da auditoria dela resolveu do DEBT-013 ao DEBT-016 (espera da trava do contrato, conferências do relatório, meses sem arquivo no modo agendado e chave já lançada com outro pedido). A fase 4 resolveu o DEBT-005 (`CHECK` constraints), o DEBT-007 (logins separados no banco) e o DEBT-010 (imagens e Actions fixadas), e a correção da auditoria dela resolveu do DEBT-022 ao DEBT-025. O DEBT-017, o DEBT-018, o DEBT-019 e o resto do DEBT-020 são requisitos do deploy na AWS.
 
 ## Estrutura
 
@@ -726,6 +728,7 @@ Arquivos de raiz que valem para toda a solution:
 - [Auditoria da fase 1](docs/auditoria/2026-12-07-auditoria-fase-1.md): integridade financeira, concorrência, idempotência, segurança e dívida técnica. Cada achado tem evidência reproduzida ou citação de código. Os 7 bugs foram corrigidos, cada um com um teste que falhava antes da correção.
 - [Auditoria da fase 2](docs/auditoria/2026-12-19-auditoria-fase-2.md): garantias de entrega entre o ledger e a conciliação, extração do serviço, regras de casamento e upload do extrato. Os 4 bugs e as 2 dívidas foram corrigidos, e os cenários de falha que não tinham teste ganharam um, menos o de dois relays, que é decisão documentada.
 - [Auditoria da fase 3](docs/auditoria/2026-12-23-auditoria-fase-3.md): integração do crédito com o ledger, trava por contrato, relatório regulatório e um checklist de segurança de 14 itens. Os 6 bugs e as 4 dívidas foram corrigidos, cada um com um teste que falhava antes da correção, menos as portas do compose, que são configuração.
+- [Auditoria da fase 4](docs/auditoria/2026-12-29-auditoria-fase-4.md): login, papéis, dados pessoais, permissões do banco, CI e preparação da AWS, com o mesmo checklist de segurança. Os 2 bugs foram corrigidos. Das 9 dívidas, 4 foram resolvidas, 1 foi aceita, e as outras 4 se fecham com o deploy.
 
 ## Como o projeto é desenvolvido
 
