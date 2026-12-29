@@ -182,6 +182,7 @@ O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.htt
 | `POST /journal-entries/{id}/reversal` | Estorna um lançamento com um lançamento inverso | `201` com o `journalEntryId` do estorno |
 | `POST /accounts/{id}/close` | Encerra uma conta de cliente com saldo zero | `204` |
 | `POST /periods/{yyyy-MM}/close` | Fecha o período contábil | `200` com `period`, `isClosed` |
+| `GET /periods` | Períodos contábeis, do mês atual ao primeiro do calendário, e o próximo a fechar | `200` com `nextToClose`, `nextToCloseHasEnded` e `periods`: `period` e `isClosed` |
 | `GET /periods/{yyyy-MM}` | Situação de um período | `200` |
 | `GET /accounts/{id}/balance?asOf=yyyy-MM-dd` | Saldo hoje ou numa data passada | `200` com `balance` |
 | `GET /accounts/{id}/entries?asOf=yyyy-MM-dd&page=1&pageSize=50` | Extrato paginado (até 200 por página), do lançamento mais antigo ao mais recente. Com `asOf`, só até a data, como o saldo; sem ela, todos | `200` com `totalItems` e `items` |
@@ -256,12 +257,13 @@ As duas APIs publicam o próprio contrato em OpenAPI 3.1, gerado do código. Com
 
 ## Frontend
 
-Uma aplicação React + TypeScript em [`frontend/`](frontend/), para o analista e o supervisor de back office. Hoje ela tem o login e as telas de conciliação e de saldo e extrato. As telas de relatórios e períodos ainda não foram construídas.
+Uma aplicação React + TypeScript em [`frontend/`](frontend/), para o analista e o supervisor de back office. Hoje ela tem o login e as telas de conciliação, de saldo e extrato e de períodos. A tela de relatórios ainda não foi construída.
 
 Com o `docker compose up` rodando, abra `http://localhost:3000` e entre com um dos usuários do [login local](#login-local).
 
 - **Conciliação** (`/conciliacao`): as divergências de uma data, com uma frase que explica cada uma. Abre no dia anterior, porque o extrato de um dia chega na manhã seguinte. As setas ↑ e ↓ percorrem os itens, e o endereço guarda a data, a aba e o item, então um link reabre a mesma tela. Para ver dados, execute o [roteiro dos 4 status](#roteiro-os-4-status) e abra `http://localhost:3000/conciliacao?data=2026-11-20`.
 - **Saldo e extrato** (`/saldo-e-extrato`): procura o cliente por uma parte do nome e mostra o saldo da conta dele numa data (hoje, se nenhuma for escolhida) e o extrato até essa data, em páginas de 50 lançamentos, do mais antigo ao mais recente. O endereço guarda o cliente (só o id, nunca o nome nem o CPF), a data e a página.
+- **Períodos** (`/periodos`): os meses do calendário contábil, do atual ao primeiro, cada um aberto ou fechado. O supervisor fecha por ali o próximo período, depois de uma confirmação, porque o fechamento não tem volta. O analista vê a mesma lista, sem o botão. Se a rede cair antes da resposta, tentar de novo na mesma caixa de diálogo repete a chave de idempotência.
 - **Login:** Authorization Code com PKCE, com o `oidc-client-ts`. O token fica só na memória da página: ao recarregar, o Keycloak devolve a sessão sem pedir senha. O token é renovado 1 minuto antes de vencer, então a sessão dura enquanto a aba estiver aberta, até o limite de 10 horas do Keycloak.
 - **Papel na tela é conveniência.** Quem decide é a API, que confere o papel no token a cada chamada.
 - **Tipos gerados do contrato:** `npm run generate:api` cria os tipos TypeScript a partir de [`openapi/`](openapi/). O CI gera de novo e falha se o resultado for diferente do que está no Git.
@@ -623,7 +625,7 @@ tests/
 ├─ CoreBanking.StatementGenerator.Tests
 ├─ CoreBanking.Auth.Client.Tests
 └─ CoreBanking.Testing                       o init.sql do banco, os logins e os tokens de teste, para as fixtures
-frontend/                      aplicação React: login, conciliação, saldo e extrato, e testes de tela
+frontend/                      aplicação React: login, conciliação, saldo e extrato, períodos, e testes de tela
 db/                            imagem do db-init e o script que cria databases e logins
 keycloak/                      imagem do Keycloak e o realm de demonstração
 scripts/                       verificação do CI: imagens e Actions fixadas

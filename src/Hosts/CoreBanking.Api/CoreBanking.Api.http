@@ -54,6 +54,10 @@ Idempotency-Key: exemplo-deposito-worker
 
 {}
 
+### Períodos do calendário, do mês atual ao primeiro, e o próximo a fechar
+GET {{baseUrl}}/periods
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
+
 ### Período 2026-01: o primeiro do calendário, ainda aberto
 GET {{baseUrl}}/periods/2026-01
 Authorization: Bearer {{opsToken.response.body.$.access_token}}

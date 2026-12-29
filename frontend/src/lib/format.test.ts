@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest"
-import { formatAmount, formatBRL, formatDate, formatDateTime } from "./format"
+import {
+  formatAmount,
+  formatBRL,
+  formatDate,
+  formatDateTime,
+  formatMonth,
+} from "./format"
 
 // U+00A0 (no-break space) after "R$" and U+2212 (minus sign), written as escapes because they look like others.
 describe("formatBRL", () => {
@@ -37,4 +43,9 @@ describe("dates", () => {
   test("formatDateTime shows the São Paulo time", () => {
     expect(formatDateTime("2026-11-21T01:30:00Z")).toBe("20/11/2026 às 22:30")
   })
+})
+
+test("a month is written out", () => {
+  expect(formatMonth("2026-01")).toBe("janeiro de 2026")
+  expect(formatMonth("2026-12")).toBe("dezembro de 2026")
 })

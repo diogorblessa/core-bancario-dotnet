@@ -65,4 +65,24 @@ public sealed class PeriodEndpointTests(SqlServerFixture fixture)
             new AccountingPeriodView("9999-12", IsClosed: false),
             await response.Content.ReadFromJsonAsync<AccountingPeriodView>(ct));
     }
+
+    [Fact]
+    public async Task List_AsAnalyst_Returns200()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        string nextToClose;
+
+        await using (var scope = fixture.CreateScope())
+        {
+            nextToClose = (await scope.NextPeriodToCloseAsync(ct)).ToString();
+        }
+
+        var response = await fixture.CreateApiClientAs("analyst").GetAsync("/periods", ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var calendar = await response.Content.ReadFromJsonAsync<AccountingCalendarView>(ct);
+        Assert.Equal(nextToClose, calendar!.NextToClose);
+        Assert.Equal("2026-01", calendar.Periods[^1].Period);
+        Assert.Contains(new AccountingPeriodView(nextToClose, IsClosed: false), calendar.Periods);
+    }
 }

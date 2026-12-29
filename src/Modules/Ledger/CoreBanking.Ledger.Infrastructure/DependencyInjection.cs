@@ -55,6 +55,7 @@ public static class DependencyInjection
         services.AddScoped<CloseAccountHandler>();
         services.AddScoped<CloseAccountingPeriodHandler>();
         services.AddScoped<GetAccountingPeriodHandler>();
+        services.AddScoped<ListAccountingPeriodsHandler>();
         services.AddScoped<GetBalanceHandler>();
         services.AddScoped<GetBalanceByCodeHandler>();
         services.AddScoped<GetAccountEntriesHandler>();

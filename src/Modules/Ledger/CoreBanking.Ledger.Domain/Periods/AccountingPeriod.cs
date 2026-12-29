@@ -35,5 +35,8 @@ public readonly record struct AccountingPeriod
 
     public bool Contains(DateOnly date) => date.Year == Year && date.Month == Month;
 
+    // The last day still takes entries: the period ends when the next day starts.
+    public bool HasEnded(DateOnly today) => EndDate < today;
+
     public override string ToString() => $"{Year:D4}-{Month:D2}";
 }
