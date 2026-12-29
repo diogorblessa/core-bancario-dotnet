@@ -508,3 +508,11 @@ skills-lock.json
 frontend/e2e/.auth/
 frontend/playwright-report/
 frontend/test-results/
+
+# Terraform (o .terraform.lock.hcl e o terraform.tfvars.example ficam no Git)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+*_override.tf
