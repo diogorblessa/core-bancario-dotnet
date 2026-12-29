@@ -89,3 +89,11 @@ updates:
     commit-message:
       prefix: ci
       include: scope
+
+  - package-ecosystem: terraform
+    directory: /infra/bootstrap
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope

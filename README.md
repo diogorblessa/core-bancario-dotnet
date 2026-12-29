@@ -145,7 +145,7 @@ Para chamar como pessoa, use o botão *Authorize* do [Swagger UI](#documentaçã
 Uma tag de imagem (`2025-latest`, `10.0`) ou de Action (`@v4`) pode passar a apontar para outro conteúdo sem nenhuma mudança no repositório. Por isso toda imagem do compose e dos Dockerfiles leva o digest ao lado da tag (`tag@sha256:...`), e toda Action leva o SHA do commit, com a versão num comentário (`actions/checkout@<sha> # v4.4.0`).
 
 - O [`scripts/check-pinned.sh`](scripts/check-pinned.sh) roda no CI e falha se alguma referência não estiver fixada.
-- O [Dependabot](.github/dependabot.yml) abre toda semana PRs que atualizam a tag e o digest juntos, para os pacotes NuGet e npm, as imagens dos Dockerfiles e do compose e as Actions.
+- O [Dependabot](.github/dependabot.yml) abre toda semana PRs que atualizam a tag e o digest juntos, para os pacotes NuGet e npm, as imagens dos Dockerfiles e do compose, as Actions e o provider do Terraform.
 - A exceção é a CU do SQL Server. O Dependabot lê `-CU11-GDR1-ubuntu-24.04` como sufixo e não compara CUs, então só atualiza o digest se a Microsoft republicar a mesma tag. A troca de CU é manual, no `docker-compose.yml`, no `db/Dockerfile` e nas fixtures, no mesmo PR.
 - O projeto segue no .NET 10 LTS ([ADR 0004](docs/adr/0004-dotnet-10-lts-como-plataforma.md)): as imagens `dotnet/*` e os pacotes `Microsoft.AspNetCore.*`, `Microsoft.Bcl.*`, `Microsoft.EntityFrameworkCore*`, `Microsoft.Extensions.*` e o `dotnet-ef` recebem só versões de correção e menores, nunca um major novo. Cada um desses conjuntos chega num PR só, porque as versões saem juntas.
 - No frontend, duas trocas também são manuais: um major do TypeScript, que depende do suporte do `typescript-eslint`, e a linha estável do nginx (hoje a 1.30), porque o Dependabot não a distingue da linha de desenvolvimento.
@@ -518,6 +518,59 @@ Os comandos abaixo usam datas de dezembro de 2026: `2026-10` é o penúltimo mê
 
 No PowerShell, o código de saída do último comando fica em `$LASTEXITCODE`; no bash, em `$?`.
 
+## AWS: preparação
+
+O projeto roda inteiro na máquina local, sem conta na AWS. Esta seção prepara uma conta para um deploy curto, criado e apagado pelo GitHub Actions. Tudo fica em `us-east-1`, com a tag `Project=core-bancario`.
+
+O Terraform de [`infra/bootstrap`](infra/bootstrap) é aplicado uma vez, da máquina do desenvolvedor, e cria:
+
+- **o orçamento, antes de qualquer outro recurso:** US$ 10 por mês, com alertas por e-mail em US$ 5, 8 e 10 sobre o custo real, sem descontar créditos nem reembolsos. O orçamento avisa, mas não bloqueia o gasto;
+- **o bucket do estado do Terraform,** com versionamento, criptografia e bloqueio de acesso público;
+- **os repositórios de imagens (ECR),** com tags imutáveis. Vazios, não têm custo;
+- **o acesso do GitHub Actions,** por OIDC, sem chave de acesso guardada. Cada environment deste repositório assume uma role:
+  - `aws`, que exige aprovação, assume a `core-bancario-deploy`, que cria e apaga;
+  - `aws-teardown`, a salvaguarda que apaga tudo sozinha, sem aprovação, assume a `core-bancario-teardown`, que só lê e apaga. Só a `main` pode usá-lo.
+
+As permissões das duas se limitam aos recursos com o prefixo `core-bancario` ou, onde a AWS não aceita nome, com a tag do projeto. As roles que o deploy cria para os containers precisam levar o limite `core-bancario-task-boundary`; sem ele, quem cria roles poderia dar a si mesmo acesso de administrador.
+
+### Aplicar numa conta
+
+**Pré-requisitos:** [Terraform](https://developer.hashicorp.com/terraform/install) 1.17, [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) 2.32 ou mais novo e uma conta com MFA no root e um usuário IAM administrador, também com MFA. O `aws login` abre o navegador e guarda só credenciais temporárias.
+
+1. Entre na conta e informe o e-mail dos alertas no `terraform.tfvars`, que o Git ignora:
+
+   ```bash
+   aws login --profile core-bancario-admin
+   export AWS_PROFILE=core-bancario-admin
+   cd infra/bootstrap
+   cp terraform.tfvars.example terraform.tfvars
+   ```
+
+2. Aplique com o estado local, porque o bucket ainda não existe. O arquivo `backend_override.tf`, também ignorado pelo Git, troca o backend só nesta vez:
+
+   ```bash
+   printf 'terraform {\n  backend "local" {}\n}\n' > backend_override.tf
+   terraform init
+   terraform plan -out=bootstrap.tfplan
+   terraform apply bootstrap.tfplan
+   ```
+
+3. Mova o estado para o bucket. Só apague a cópia local depois que o `state list` mostrar os recursos:
+
+   ```bash
+   bucket=$(terraform output -raw state_bucket)
+   rm backend_override.tf
+   terraform init -migrate-state -backend-config="bucket=$bucket"
+   terraform state list
+   rm terraform.tfstate*
+   ```
+
+4. No GitHub, crie os environments `aws` (com aprovação obrigatória, para as branches `main` e `ci/aws-*`) e `aws-teardown` (com espera de 240 minutos, só para a `main`, que recebe código apenas por PR) e grave os segredos com as saídas do Terraform: `TF_STATE_BUCKET` (`state_bucket`) nos dois, `AWS_DEPLOY_ROLE_ARN` (`deploy_role_arn`) no `aws` e `AWS_TEARDOWN_ROLE_ARN` (`teardown_role_arn`) no `aws-teardown`.
+
+5. Em outro repositório, troque o `github_subject` do [`github-oidc.tf`](infra/bootstrap/github-oidc.tf) antes de aplicar. O valor vem de `gh api repos/<dono>/<repositório>/actions/oidc/customization/sub`.
+
+O workflow [`aws-deploy.yml`](.github/workflows/aws-deploy.yml) é disparado à mão. Por enquanto ele só assume a role e mostra a identidade, com o ID da conta mascarado.
+
 ## Regras de negócio e códigos de erro
 
 - **Partidas dobradas:** todo lançamento tem ao menos duas partidas e a soma dos débitos é igual à dos créditos. Um depósito debita a conta de liquidação (`1.1.2`, ativo) e credita a conta do cliente (`4.1.1.NNNNNN`, passivo).
@@ -638,6 +691,7 @@ db/                            imagem do db-init e o script que cria databases e
 keycloak/                      imagem do Keycloak e o realm de demonstração
 scripts/                       verificação do CI: imagens e Actions fixadas
 openapi/                       contrato das duas APIs, gerado no build e conferido no CI
+infra/bootstrap/               Terraform da conta AWS: orçamento, estado, ECR e acesso do GitHub Actions
 docs/adr/                      decisões de arquitetura
 docs/auditoria/                auditorias técnicas
 ```

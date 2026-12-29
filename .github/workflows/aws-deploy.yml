@@ -1,0 +1,34 @@
+name: AWS deploy
+
+# Started by hand. For now it only proves that GitHub and AWS trust each other: both actions print the identity of the
+# deploy role, with the account id masked.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        options: [deploy, destroy]
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  identity:
+    runs-on: ubuntu-latest
+    # The role only trusts this environment, which waits for an approval.
+    environment: aws
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: us-east-1
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-duration-seconds: 7200
+          mask-aws-account-id: true
+
+      - name: Show the assumed role
+        run: aws sts get-caller-identity
