@@ -4,5 +4,7 @@
 FROM quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
 RUN /opt/keycloak/bin/kc.sh build --db=mssql --health-enabled=true
 COPY core-banking-realm.json /opt/keycloak/data/import/
+# By default only the failed logins reach the log. With this, the successful ones and the changes made by an admin too.
+ENV KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL=info
 # The import only creates the realm when it does not exist yet.
 CMD ["start", "--optimized", "--import-realm"]

@@ -35,6 +35,13 @@
   },
   "clients": [
     {
+      "clientId": "admin-cli",
+      "enabled": false,
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false
+    },
+    {
       "clientId": "core-banking-web",
       "name": "Core Bancário",
       "enabled": true,
@@ -46,17 +53,17 @@
       "serviceAccountsEnabled": false,
       "fullScopeAllowed": false,
       "redirectUris": [
-        "${PUBLIC_WEB_ORIGIN}/*",
-        "http://localhost:5173/*",
-        "http://localhost:8080/swagger/oauth2-redirect.html",
-        "http://localhost:8082/swagger/oauth2-redirect.html"
+        "${PUBLIC_WEB_ORIGIN}/entrar",
+        "${DEV_WEB_ORIGIN}/entrar",
+        "${LEDGER_SWAGGER_ORIGIN}/swagger/oauth2-redirect.html",
+        "${RECONCILIATION_SWAGGER_ORIGIN}/swagger/oauth2-redirect.html"
       ],
       "webOrigins": [
         "+"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "+"
+        "post.logout.redirect.uris": "${PUBLIC_WEB_ORIGIN}/##${DEV_WEB_ORIGIN}/"
       },
       "defaultClientScopes": [
         "basic",

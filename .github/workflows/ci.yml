@@ -72,6 +72,9 @@ jobs:
           path=realms/core-banking/protocol/openid-connect/token
           fetch_token curl "http://localhost:8180/$path" | check_claims
           fetch_token docker compose run --rm --no-deps -T --entrypoint curl floci-init "http://keycloak:8080/$path" | check_claims
+          # Keycloak creates admin-cli in every realm, and it takes a user's password straight from a form post.
+          curl --silent --show-error -d grant_type=password -d client_id=admin-cli -d username=bruno.costa \
+            -d password=Bruno_Dev_2026 "http://localhost:8180/$path" | grep --fixed-strings '"error":"invalid_client"'
 
       # The APIs against the real Keycloak: no token is refused, and the operations client's token is accepted by both.
       # The 404 comes from the service itself (no statement for the date), so the token was accepted there too.

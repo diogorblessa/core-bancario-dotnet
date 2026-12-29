@@ -33,6 +33,8 @@ services:
     environment:
       KC_HOSTNAME: http://localhost:28180
       PUBLIC_WEB_ORIGIN: http://localhost:23000
+      LEDGER_SWAGGER_ORIGIN: http://localhost:28080
+      RECONCILIATION_SWAGGER_ORIGIN: http://localhost:28082
     ports: !override
       - "127.0.0.1:28180:8080"
 
