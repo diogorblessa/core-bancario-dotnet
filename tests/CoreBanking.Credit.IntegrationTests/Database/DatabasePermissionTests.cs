@@ -17,7 +17,16 @@ public sealed class DatabasePermissionTests(CreditFixture fixture)
     [InlineData("INSERT INTO credit.__EFMigrationsHistory SELECT N'Probe', N'0' WHERE 1 = 0")]
     [InlineData("UPDATE credit.__EFMigrationsHistory SET ProductVersion = ProductVersion WHERE 1 = 0")]
     [InlineData("DELETE FROM credit.__EFMigrationsHistory WHERE 1 = 0")]
-    public async Task ApiLogin_WriteToMigrationsHistory_IsDenied(string sql)
+    public async Task ApiLogin_WriteToMigrationsHistory_IsDenied(string sql) => await AssertDeniedAsync(sql);
+
+    // A contract is settled or rejected, never deleted.
+    [Theory]
+    [InlineData("LoanContracts")]
+    [InlineData("Installments")]
+    public async Task ApiLogin_Delete_IsDenied(string table) =>
+        await AssertDeniedAsync($"DELETE FROM credit.{table} WHERE 1 = 0");
+
+    private async Task AssertDeniedAsync(string sql)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var connection = new SqlConnection(TestLogins.ConnectionString(

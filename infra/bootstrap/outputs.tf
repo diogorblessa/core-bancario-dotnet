@@ -4,6 +4,12 @@ output "deploy_role_arn" {
   value       = aws_iam_role.deploy.arn
 }
 
+# Not a secret by itself, but the account id can be computed from it, and the log of a public repository is public.
+output "deploy_role_id" {
+  description = "Value of the AWS_DEPLOY_ROLE_ID secret, which the workflow masks."
+  value       = aws_iam_role.deploy.unique_id
+}
+
 output "teardown_role_arn" {
   description = "Value of the AWS_TEARDOWN_ROLE_ARN secret."
   value       = aws_iam_role.teardown.arn

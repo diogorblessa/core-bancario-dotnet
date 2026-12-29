@@ -1,11 +1,16 @@
 using System.Net;
 using System.Net.Http.Json;
 
+using CoreBanking.Hosting.Auth;
 using CoreBanking.Ledger.IntegrationTests.Infrastructure;
 using CoreBanking.Testing.Auth;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace CoreBanking.Ledger.IntegrationTests.Api;
@@ -124,6 +129,32 @@ public sealed class AuthorizationTests(SqlServerFixture fixture)
         var response = await client.PostDepositAsync(customer.AccountId, 10m, Ct);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    // A route that declares nothing falls back to Read, which every role has: enough for a GET, not for a write. This
+    // finds a new write route left without its policy, which the lists above would not.
+    [Fact]
+    public void EveryWriteRoute_DeclaresItsPolicy()
+    {
+        var writes = fixture.ApiServices.GetRequiredService<EndpointDataSource>().Endpoints
+            .Where(e => e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Any(m => m != HttpMethods.Get) == true)
+            .ToList();
+
+        Assert.NotEmpty(writes);
+        Assert.All(writes, e => Assert.Contains(
+            e.Metadata.GetOrderedMetadata<IAuthorizeData>(), a => a.Policy is not (null or CoreBankingPolicies.Read)));
+    }
+
+    // The answers have balances, names and CPFs: no cache, the browser's included, may keep a copy.
+    [Theory]
+    [InlineData("analyst", HttpStatusCode.OK)]
+    [InlineData("nobody", HttpStatusCode.Forbidden)]
+    public async Task Get_AnyAnswer_IsNotStored(string role, HttpStatusCode status)
+    {
+        var response = await fixture.CreateApiClientAs(role).GetAsync(AnyPeriod, Ct);
+
+        Assert.Equal(status, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
     }
 
     // The compose and the load balancer check the health without credentials.

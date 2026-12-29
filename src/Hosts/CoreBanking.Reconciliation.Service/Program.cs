@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json.Serialization;
 
 using CoreBanking.Hosting.Auth;
+using CoreBanking.Hosting.Caching;
 using CoreBanking.Hosting.Cors;
 using CoreBanking.Hosting.OpenApi;
 using CoreBanking.Reconciliation.Infrastructure;
@@ -72,6 +73,7 @@ if (Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider")
 
 var app = builder.Build();
 
+app.UseRequestLog();
 app.UseExceptionHandler();
 
 // An error response without a body (401, 403, 404 of an unknown route, 405, 415) becomes a ProblemDetails.
@@ -89,6 +91,8 @@ if (app.Configuration.GetValue<bool>("OpenApi:Enabled"))
         options.OAuthUsePkce();
     });
 }
+
+app.UseNoStore();
 
 // Before the authentication: the browser sends the preflight without a token.
 app.UseCors();

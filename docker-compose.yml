@@ -204,8 +204,12 @@ services:
       KC_HTTP_ENABLED: "true"
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-Keycloak_Admin_Dev_2026}
-      # The placeholders of the realm file. PUBLIC_WEB_ORIGIN is where the frontend is served.
+      # The placeholders of the realm file. The login only sends the browser back to these origins: where the frontend is
+      # served and, for development, the Vite server and the Swagger UI of each API.
       PUBLIC_WEB_ORIGIN: http://localhost:3000
+      DEV_WEB_ORIGIN: http://localhost:5173
+      LEDGER_SWAGGER_ORIGIN: http://localhost:8080
+      RECONCILIATION_SWAGGER_ORIGIN: http://localhost:8082
       CORE_BANKING_OPERATIONS_CLIENT_SECRET: ${CORE_BANKING_OPERATIONS_CLIENT_SECRET:-operations-dev-secret-2026}
       REGULATORY_REPORTING_WORKER_CLIENT_SECRET: ${REGULATORY_REPORTING_WORKER_CLIENT_SECRET:-reporting-dev-secret-2026}
       ANA_LIMA_PASSWORD: ${ANA_LIMA_PASSWORD:-Ana_Dev_2026}
