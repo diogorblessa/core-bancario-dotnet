@@ -17,6 +17,21 @@ resource "aws_ecr_repository" "image" {
   depends_on = [aws_budgets_budget.monthly]
 }
 
+# Looks for known vulnerabilities in every image pushed. The basic scan is free, and the setting is the registry's: the
+# one of each repository is deprecated.
+resource "aws_ecr_registry_scanning_configuration" "this" {
+  scan_type = "BASIC"
+
+  rule {
+    scan_frequency = "SCAN_ON_PUSH"
+
+    repository_filter {
+      filter      = "${local.project}/*"
+      filter_type = "WILDCARD"
+    }
+  }
+}
+
 resource "aws_ecr_lifecycle_policy" "untagged" {
   for_each = aws_ecr_repository.image
 

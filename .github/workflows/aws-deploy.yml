@@ -23,6 +23,12 @@ jobs:
       contents: read
       id-token: write
     steps:
+      # The unique id of a role (AROA...) encodes the account id, and the next step prints it.
+      - name: Mask the role id
+        env:
+          ROLE_ID: ${{ secrets.AWS_DEPLOY_ROLE_ID }}
+        run: test -n "$ROLE_ID" && echo "::add-mask::$ROLE_ID"
+
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: us-east-1
@@ -31,4 +37,4 @@ jobs:
           mask-aws-account-id: true
 
       - name: Show the assumed role
-        run: aws sts get-caller-identity
+        run: aws sts get-caller-identity --query Arn --output text
