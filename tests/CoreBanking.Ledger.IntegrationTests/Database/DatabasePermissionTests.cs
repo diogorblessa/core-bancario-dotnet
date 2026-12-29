@@ -73,6 +73,15 @@ public sealed class DatabasePermissionTests(SqlServerFixture fixture)
         await AssertApiLoginFailsAsync(
             "BEGIN TRANSACTION; ALTER TABLE ledger.Postings NOCHECK CONSTRAINT ALL; ROLLBACK;", TableNotFoundOrDenied);
 
+    // Nothing in the ledger is deleted, except the expired idempotency keys: an account is closed, not removed.
+    [Theory]
+    [InlineData("Accounts")]
+    [InlineData("AccountingCalendar")]
+    [InlineData("Customers")]
+    [InlineData("OutboxMessages")]
+    public async Task ApiLogin_DeleteOnOtherTables_IsDenied(string table) =>
+        await AssertApiLoginFailsAsync($"DELETE FROM ledger.{table} WHERE 1 = 0", PermissionDenied);
+
     // The idempotency cleanup deletes the expired keys with this login.
     [Fact]
     public async Task ApiLogin_DeleteOnIdempotencyRecords_IsAllowed() =>
