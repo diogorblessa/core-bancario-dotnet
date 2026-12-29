@@ -4,7 +4,8 @@ using Microsoft.Extensions.Logging;
 
 namespace CoreBanking.Hosting.Auth;
 
-// Puts who is calling in every log line of the request: the user (sub) and the client application (azp).
+// Puts who is calling in the log lines written by the route: the user (sub) and the client application (azp). The answer
+// itself, refusals included, is logged by RequestLogMiddleware.
 // For a machine, both are the client itself: sub is the service account's id.
 internal sealed class UserLogScopeMiddleware(RequestDelegate next, ILogger<UserLogScopeMiddleware> logger)
 {

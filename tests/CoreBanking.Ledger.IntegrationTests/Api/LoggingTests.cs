@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Json;
 
 using CoreBanking.Ledger.Application.Abstractions;
@@ -71,6 +72,30 @@ public sealed class LoggingTests(SqlServerFixture fixture)
         var entryLog = Assert.Single(Records(), r => Value(r, "JournalEntryId") == posted.JournalEntryId.ToString());
         Assert.Equal("user-42", ScopeValue(entryLog, "UserId"));
         Assert.Equal("client-42", ScopeValue(entryLog, "ClientId"));
+    }
+
+    // Who read, who was refused and who asked for something the domain rejects: one line per request, whatever the answer.
+    [Theory]
+    [InlineData("GET", "/periods/2999-12", "analyst", 200)]
+    [InlineData("POST", "/deposits", "analyst", 403)]
+    [InlineData("GET", "/accounts/6aa4c468-cdda-4555-9662-1be5baefe59e/balance", "analyst", 404)]
+    [InlineData("POST", "/periods/2999-12/close", "supervisor", 422)]
+    public async Task AuthenticatedRequest_LogsWhoAskedAndTheAnswer(string method, string path, string role, int status)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var user = $"user-{Guid.NewGuid():N}";
+        var client = fixture.CreateApiClient().WithToken(
+            TestTokens.Create(TestTokens.LedgerAudience, [role], subject: user, clientId: "client-42"));
+
+        var response = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), path), ct);
+
+        Assert.Equal(status, (int)response.StatusCode);
+        var requestLog = Assert.Single(Records(), r => Value(r, "UserId") == user);
+        Assert.Equal(LogLevel.Information, requestLog.Level);
+        Assert.Equal("client-42", Value(requestLog, "ClientId"));
+        Assert.Equal(method, Value(requestLog, "Method"));
+        Assert.Equal(path, Value(requestLog, "Path"));
+        Assert.Equal(status.ToString(CultureInfo.InvariantCulture), Value(requestLog, "StatusCode"));
     }
 
     // The client gets a 401 and at most a short reason in WWW-Authenticate. The full error (an expired token, or the

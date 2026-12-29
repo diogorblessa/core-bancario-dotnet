@@ -129,6 +129,7 @@ public sealed class ReportEndpointTests(FlociFixture floci) : IClassFixture<Floc
         Assert.Equal("application/xml", response.Content.Headers.ContentType?.ToString());
         Assert.Equal("attachment", response.Content.Headers.ContentDisposition?.DispositionType);
         Assert.Equal("credit-position-2026-10-20261105080000.xml", response.Content.Headers.ContentDisposition?.FileName);
+        Assert.True(response.Headers.CacheControl?.NoStore);
         var bytes = await response.Content.ReadAsByteArrayAsync(ct);
         Assert.Equal(Content, bytes);
         Assert.Equal(listed.Sha256, Convert.ToHexStringLower(SHA256.HashData(bytes)));

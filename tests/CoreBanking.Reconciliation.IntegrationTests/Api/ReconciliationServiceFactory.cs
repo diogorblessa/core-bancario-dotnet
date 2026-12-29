@@ -6,10 +6,12 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace CoreBanking.Reconciliation.IntegrationTests.Api;
 
 // Runs the real reconciliation service in memory, pointed at the test container.
+// Logs are also kept in memory, so tests can read them with Services.GetFakeLogCollector().
 // The background services (consumer, cleanup) are removed: tests that need them run them directly.
 public sealed class ReconciliationServiceFactory(string connectionString)
     : WebApplicationFactory<ReconciliationServiceAssembly>
@@ -18,6 +20,7 @@ public sealed class ReconciliationServiceFactory(string connectionString)
         builder
             .UseTestJwtBearer()
             .UseSetting("ConnectionStrings:Reconciliation", connectionString)
+            .ConfigureLogging(logging => logging.AddFakeLogging())
             .ConfigureTestServices(services =>
             {
                 foreach (var descriptor in services.Where(IsCoreBankingHostedService).ToList())
