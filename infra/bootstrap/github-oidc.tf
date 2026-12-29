@@ -13,8 +13,11 @@ locals {
   github_subject = "repo:diogorblessa@255435846/core-bancario-dotnet@1470993825"
 }
 
-# The environment, and not the branch, is what is trusted: it asks for an approval and limits the branches.
-data "aws_iam_policy_document" "deploy_trust" {
+# The environment, and not the branch, is what is trusted. Each one has its own role: "aws" waits for an approval and
+# creates; "aws-teardown" runs without one, so its role can only read and delete.
+data "aws_iam_policy_document" "github_trust" {
+  for_each = toset(["aws", "aws-teardown"])
+
   statement {
     actions = ["sts:AssumeRoleWithWebIdentity"]
 
@@ -32,10 +35,7 @@ data "aws_iam_policy_document" "deploy_trust" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values = [
-        "${local.github_subject}:environment:aws",
-        "${local.github_subject}:environment:aws-teardown",
-      ]
+      values   = ["${local.github_subject}:environment:${each.key}"]
     }
   }
 }

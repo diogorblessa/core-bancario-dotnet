@@ -3,7 +3,7 @@
 # later change. "*" is left for reads and for the few actions that accept neither.
 resource "aws_iam_role" "deploy" {
   name                 = "${local.project}-deploy"
-  assume_role_policy   = data.aws_iam_policy_document.deploy_trust.json
+  assume_role_policy   = data.aws_iam_policy_document.github_trust["aws"].json
   max_session_duration = 7200
 
   depends_on = [aws_budgets_budget.monthly]
@@ -170,11 +170,13 @@ data "aws_iam_policy_document" "deploy_network" {
     }
   }
 
-  # Creating a distribution with tags is also authorized as TagResource, before the tag exists on it.
+  # Creating a distribution with tags is also authorized as TagResource, on an ARN that ends in a literal asterisk,
+  # because the id does not exist yet. "&{*}" matches only that asterisk: with "*", the role could tag any existing
+  # distribution and so bring it inside the limit below.
   statement {
-    sid       = "TagDistribution"
+    sid       = "TagDistributionOnCreate"
     actions   = ["cloudfront:TagResource"]
-    resources = ["arn:aws:cloudfront::${local.account_id}:distribution/*"]
+    resources = ["arn:aws:cloudfront::${local.account_id}:distribution/&{*}"]
 
     condition {
       test     = "StringEquals"
@@ -232,7 +234,6 @@ data "aws_iam_policy_document" "deploy_services" {
       "ecs:DescribeTaskDefinition",
       "ecs:ListTaskDefinitions",
       "ecs:ListTasks",
-      "kms:DescribeKey",
       "logs:DescribeLogGroups",
       "mq:DescribeBrokerEngineTypes",
       "mq:DescribeBrokerInstanceOptions",
@@ -290,16 +291,6 @@ data "aws_iam_policy_document" "deploy_services" {
     sid       = "Secrets"
     actions   = ["secretsmanager:*"]
     resources = ["arn:aws:secretsmanager:${local.region}:${local.account_id}:secret:${local.project}/*"]
-  }
-
-  # The master password of the database, which RDS keeps in a secret named by itself.
-  statement {
-    sid = "RdsManagedSecret"
-    actions = [
-      "secretsmanager:CreateSecret",
-      "secretsmanager:TagResource",
-    ]
-    resources = ["arn:aws:secretsmanager:${local.region}:${local.account_id}:secret:rds!db-*"]
   }
 
   statement {
@@ -454,12 +445,9 @@ data "aws_iam_policy_document" "task_boundary" {
   }
 
   statement {
-    sid     = "Secrets"
-    actions = ["secretsmanager:GetSecretValue"]
-    resources = [
-      "arn:aws:secretsmanager:${local.region}:${local.account_id}:secret:${local.project}/*",
-      "arn:aws:secretsmanager:${local.region}:${local.account_id}:secret:rds!db-*",
-    ]
+    sid       = "Secrets"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = ["arn:aws:secretsmanager:${local.region}:${local.account_id}:secret:${local.project}/*"]
   }
 
   statement {

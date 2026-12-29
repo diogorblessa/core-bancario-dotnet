@@ -527,9 +527,11 @@ O Terraform de [`infra/bootstrap`](infra/bootstrap) é aplicado uma vez, da máq
 - **o orçamento, antes de qualquer outro recurso:** US$ 10 por mês, com alertas por e-mail em US$ 5, 8 e 10 sobre o custo real, sem descontar créditos nem reembolsos. O orçamento avisa, mas não bloqueia o gasto;
 - **o bucket do estado do Terraform,** com versionamento, criptografia e bloqueio de acesso público;
 - **os repositórios de imagens (ECR),** com tags imutáveis. Vazios, não têm custo;
-- **o acesso do GitHub Actions:** a role `core-bancario-deploy`, que o workflow assume por OIDC, sem chave de acesso guardada. Ela só confia nos environments `aws` e `aws-teardown` deste repositório.
+- **o acesso do GitHub Actions,** por OIDC, sem chave de acesso guardada. Cada environment deste repositório assume uma role:
+  - `aws`, que exige aprovação, assume a `core-bancario-deploy`, que cria e apaga;
+  - `aws-teardown`, a salvaguarda que apaga tudo sozinha, sem aprovação, assume a `core-bancario-teardown`, que só lê e apaga.
 
-As permissões da role se limitam aos recursos com o prefixo `core-bancario` ou, onde a AWS não aceita nome, com a tag do projeto. As roles que ela cria para os containers precisam levar o limite `core-bancario-task-boundary`; sem ele, quem cria roles poderia dar a si mesmo acesso de administrador.
+As permissões das duas se limitam aos recursos com o prefixo `core-bancario` ou, onde a AWS não aceita nome, com a tag do projeto. As roles que o deploy cria para os containers precisam levar o limite `core-bancario-task-boundary`; sem ele, quem cria roles poderia dar a si mesmo acesso de administrador.
 
 ### Aplicar numa conta
 
@@ -563,7 +565,7 @@ As permissões da role se limitam aos recursos com o prefixo `core-bancario` ou,
    rm terraform.tfstate*
    ```
 
-4. No GitHub, crie os environments `aws` (com aprovação obrigatória) e `aws-teardown` (com espera de 240 minutos), os dois só para as branches `main` e `ci/aws-*`, e grave em cada um os segredos `AWS_DEPLOY_ROLE_ARN` e `TF_STATE_BUCKET`, com as saídas `deploy_role_arn` e `state_bucket`.
+4. No GitHub, crie os environments `aws` (com aprovação obrigatória) e `aws-teardown` (com espera de 240 minutos), os dois só para as branches `main` e `ci/aws-*`, e grave os segredos com as saídas do Terraform: `TF_STATE_BUCKET` (`state_bucket`) nos dois, `AWS_DEPLOY_ROLE_ARN` (`deploy_role_arn`) no `aws` e `AWS_TEARDOWN_ROLE_ARN` (`teardown_role_arn`) no `aws-teardown`.
 
 5. Em outro repositório, troque o `github_subject` do [`github-oidc.tf`](infra/bootstrap/github-oidc.tf) antes de aplicar. O valor vem de `gh api repos/<dono>/<repositório>/actions/oidc/customization/sub`.
 
