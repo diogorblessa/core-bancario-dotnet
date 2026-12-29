@@ -9,6 +9,7 @@ const badgeVariants = cva(
         success: "bg-success-surface text-success",
         warning: "bg-warning-surface text-warning",
         destructive: "bg-destructive-surface text-destructive",
+        neutral: "bg-accent text-accent-foreground",
       },
     },
   }

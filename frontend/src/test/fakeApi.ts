@@ -1,7 +1,10 @@
 import { vi } from "vitest"
 import { createApiClients } from "@/api/clients"
 
-type Answer = (search: URLSearchParams) => Response | Promise<Response>
+type Answer = (
+  search: URLSearchParams,
+  request: Request
+) => Response | Promise<Response>
 
 /** The real clients, with `fetch` answered by path. Records the addresses that were called. */
 export function fakeApi(answers: Record<string, Answer>) {
@@ -10,7 +13,9 @@ export function fakeApi(answers: Record<string, Answer>) {
     const url = new URL(request.url)
     calls.push(url)
     const answer = answers[url.pathname]
-    return answer ? answer(url.searchParams) : problem(404, "not_faked")
+    return answer
+      ? answer(url.searchParams, request)
+      : problem(404, "not_faked")
   })
 
   const clients = createApiClients(

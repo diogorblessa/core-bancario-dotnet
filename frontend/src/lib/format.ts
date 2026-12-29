@@ -46,3 +46,13 @@ export function formatDateTime(iso: string): string {
   const date = new Date(iso)
   return `${dateInSaoPaulo.format(date)} às ${timeInSaoPaulo.format(date)}`
 }
+
+const monthInWords = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "UTC",
+  month: "long",
+  year: "numeric",
+})
+
+/** "2026-01" as "janeiro de 2026". */
+export const formatMonth = (period: string) =>
+  monthInWords.format(new Date(`${period}-01T00:00:00Z`))
