@@ -1581,6 +1581,117 @@
         }
       }
     },
+    "/reports": {
+      "get": {
+        "tags": [
+          "ReportEndpoints"
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReportView"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reports/{referenceMonth}/{fileName}": {
+      "get": {
+        "tags": [
+          "ReportEndpoints"
+        ],
+        "parameters": [
+          {
+            "name": "referenceMonth",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^\\d{14}\\.xml$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stream"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/loans/{id}/payments": {
       "post": {
         "tags": [
@@ -2255,6 +2366,38 @@
           }
         }
       },
+      "ReportView": {
+        "required": [
+          "referenceMonth",
+          "fileName",
+          "generatedAt",
+          "size",
+          "sha256"
+        ],
+        "type": "object",
+        "properties": {
+          "referenceMonth": {
+            "type": "string"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ReversalRequest": {
         "type": "object",
         "properties": {
@@ -2283,6 +2426,10 @@
             "type": "number"
           }
         }
+      },
+      "Stream": {
+        "type": "string",
+        "format": "binary"
       },
       "TransferRequest": {
         "required": [
@@ -2381,6 +2528,9 @@
     },
     {
       "name": "CreditEndpoints"
+    },
+    {
+      "name": "ReportEndpoints"
     }
   ]
 }

@@ -123,6 +123,12 @@ services:
       ConnectionStrings__Credit: *ledger-api-connection
       # No depends_on for rabbitmq: the API starts without the broker and the relay retries every second.
       ConnectionStrings__RabbitMq: *rabbitmq-connection
+      # The regulatory reports the worker stored. No depends_on for floci: only the /reports routes need it.
+      S3__ServiceUrl: http://floci:4566
+      S3__ForcePathStyle: "true"
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_REGION: us-east-1
       # Swagger UI in /swagger and the document in /openapi/v1.json.
       OpenApi__Enabled: "true"
     ports:

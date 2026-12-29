@@ -101,6 +101,18 @@ public class ModuleBoundaryTests
         Assert.True(result.IsSuccessful, FailingTypes(result));
     }
 
+    // The API reads the files the regulatory worker writes, and the bucket is all they share.
+    [Fact]
+    public void Api_DoesNotDependOnRegulatoryWorker()
+    {
+        var result = Types.InAssembly(Assembly.Load("CoreBanking.Api"))
+            .ShouldNot()
+            .HaveDependencyOn("CoreBanking.RegulatoryReporting")
+            .GetResult();
+
+        Assert.True(result.IsSuccessful, FailingTypes(result));
+    }
+
     // DEBT-001: idempotency, the transaction and the retry live in the ledger module, so a caller without HTTP
     // (the credit module) gets the same guarantee. The host's error handling only translates HTTP.
     [Fact]

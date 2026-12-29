@@ -7,7 +7,7 @@
 # As rotas pedem um token do Keycloak. As duas primeiras requisições pegam um para cada
 # cliente de máquina, e as outras o usam no header Authorization. O token vale 5 minutos:
 # se uma requisição responder 401, reenvie a do token.
-#   operações: papéis operator (escritas) e supervisor (fechamento), e as leituras
+#   operações: papéis operator (escritas) e supervisor (fechamento e relatórios), e as leituras
 #   worker do relatório: papel reporting, o único que lê o GET /loans (CPF completo)
 #
 # Toda escrita leva um Idempotency-Key fixo. Reenviar uma escrita sem mudar nada
@@ -326,6 +326,19 @@ Idempotency-Key: exemplo-emprestimo-periodo-fechado
 # novo, depois do seeder da carteira fictícia e do relatório do mês fechado.
 # As datas são de dezembro de 2026: 2026-11 é o último mês completo, que o seeder
 # deixa aberto. Em outro mês, troque as datas.
+
+### Relatórios no bucket, do mês mais recente ao mais antigo
+# @name relatorios
+GET {{baseUrl}}/reports
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
+
+### Baixa o primeiro da lista: só o papel supervisor, que o cliente de operações tem
+GET {{baseUrl}}/reports/{{relatorios.response.body.$[0].referenceMonth}}/{{relatorios.response.body.$[0].fileName}}
+Authorization: Bearer {{opsToken.response.body.$.access_token}}
+
+### Erro: o worker lê a lista, mas não baixa → 403 auth.forbidden
+GET {{baseUrl}}/reports/{{relatorios.response.body.$[0].referenceMonth}}/{{relatorios.response.body.$[0].fileName}}
+Authorization: Bearer {{reportingToken.response.body.$.access_token}}
 
 ### Um contrato com saldo devedor no fim do mês aberto: guarde contractId e grantDate
 # @name carteira

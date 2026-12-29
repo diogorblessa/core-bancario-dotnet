@@ -29,6 +29,7 @@ flowchart LR
     C -- gera lançamentos --> L
     W -- HTTP: contratos e saldos --> Monolito
     W -- upload do arquivo --> S3
+    Monolito -- lê os arquivos --> S3
     UI -- HTTP --> Monolito
     UI -- HTTP --> R
     UI -- login --> KC
@@ -108,9 +109,10 @@ O que cada papel pode:
 
 | Rota | `analyst` | `supervisor` | `operator` | `reporting` |
 |---|---|---|---|---|
-| Leituras do ledger e da conciliação | sim | sim | sim | sim |
+| Leituras do ledger e da conciliação, e a lista de relatórios | sim | sim | sim | sim |
 | `GET /loans` (CPF completo) | não | não | não | sim |
 | `POST /periods/{yyyy-MM}/close` | não | sim | não | não |
+| `GET /reports/{yyyy-MM}/{arquivo}` (arquivo com o CPF completo) | não | sim | não | não |
 | Demais escritas do ledger e do crédito, e `POST /statements` | não | não | sim | não |
 
 - Só `/health`, `/health/ready` e a [documentação da API](#documentação-da-api) respondem sem token. Uma rota nova já nasce fechada: sem política declarada, ela ainda exige um dos quatro papéis.
@@ -191,6 +193,8 @@ O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.htt
 | `POST /loans` | Concede um empréstimo sem juros: principal, data opcional e parcelas que somam o principal | `201` com o contrato `Active`, ou `202` se ficou `PendingGrant` |
 | `POST /loans/{id}/payments` | Paga a próxima parcela em aberto, pelo valor exato (`number`, `amount`, `paymentDate` opcional) | `200` com a parcela `Paid`, ou `202` se ficou `PendingPosting` |
 | `GET /loans?asOf=yyyy-MM-dd&page=1&pageSize=50` | Contratos com saldo devedor na data, com o cliente e o saldo por faixa de vencimento (vencido, até 90 dias, mais de 90 dias) | `200` |
+| `GET /reports` | Arquivos do [relatório regulatório](#relatório-regulatório), do mês mais recente ao mais antigo. Um mês tem um arquivo por execução | `200` com `referenceMonth`, `fileName`, `generatedAt`, `size` (em bytes) e `sha256` |
+| `GET /reports/{yyyy-MM}/{arquivo}` | Baixa um arquivo da lista | `200` com o XML como anexo |
 
 - **Login:** toda rota pede um token, e o papel decide o que ele pode ([Login local](#login-local)).
 - **Data contábil:** depósito, saque, transferência e estorno aceitam `bookingDate`. Sem ele, vale a data de hoje no fuso de São Paulo. No estorno, o corpo inteiro é opcional. A data pode ser retroativa desde que o período esteja aberto ([ADR 0005](docs/adr/0005-data-contabil-com-fechamento-mensal.md)). O calendário começa em `2026-01` ([ADR 0009](docs/adr/0009-periodo-inicial-do-calendario-contabil.md)).
@@ -529,6 +533,7 @@ No PowerShell, o código de saída do último comando fica em `$LASTEXITCODE`; n
 | 404 | `request.route_not_found` | Rota inexistente |
 | 404 | `account.not_found`, `journal_entry.not_found` | Conta ou lançamento inexistente. Nas rotas por código, também uma conta de cliente |
 | 404 | `customer.not_found`, `loan.not_found` | Cliente inexistente na consulta por id ou na concessão, ou pagamento de um contrato inexistente |
+| 404 | `report.not_found` | Download de um relatório que não está no bucket |
 | 404 | `statement.not_found` | Conciliação de uma data sem extrato enviado |
 | 405 | `request.method_not_allowed` | Método HTTP que a rota não aceita |
 | 413 | `request.too_large` | Extrato com mais de 5 MB |
