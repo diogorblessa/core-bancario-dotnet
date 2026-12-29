@@ -84,6 +84,25 @@ test("the button that would go past today looks disabled", async ({ page }) => {
   await expect(next).toHaveCSS("opacity", "0.5")
 })
 
+// The width of a 1280 px window with the zoom at 400% (WCAG 1.4.10).
+test("in 320 px, the buttons of a long statement do not push the page sideways", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.route("**/entries?*", async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    await route.fulfill({ response, json: { ...body, totalItems: 1_284_000 } })
+  })
+  await openAccount(page)
+
+  await expect(page.getByText("Página 1 de 25.680")).toBeVisible()
+  await expect(page.getByRole("button", { name: "Última" })).toBeInViewport({
+    ratio: 1,
+  })
+  await expectNoSidewaysScroll(page)
+})
+
 test("a customer that does not exist", async ({ page }) => {
   await page.goto(
     "/saldo-e-extrato?cliente=00000000-0000-4000-8000-000000000000"

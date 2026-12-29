@@ -29,6 +29,7 @@ flowchart LR
     C -- gera lançamentos --> L
     W -- HTTP: contratos e saldos --> Monolito
     W -- upload do arquivo --> S3
+    Monolito -- lê os arquivos --> S3
     UI -- HTTP --> Monolito
     UI -- HTTP --> R
     UI -- login --> KC
@@ -108,9 +109,10 @@ O que cada papel pode:
 
 | Rota | `analyst` | `supervisor` | `operator` | `reporting` |
 |---|---|---|---|---|
-| Leituras do ledger e da conciliação | sim | sim | sim | sim |
+| Leituras do ledger e da conciliação, e a lista de relatórios | sim | sim | sim | sim |
 | `GET /loans` (CPF completo) | não | não | não | sim |
 | `POST /periods/{yyyy-MM}/close` | não | sim | não | não |
+| `GET /reports/{yyyy-MM}/{arquivo}` (arquivo com o CPF completo) | não | sim | não | não |
 | Demais escritas do ledger e do crédito, e `POST /statements` | não | não | sim | não |
 
 - Só `/health`, `/health/ready` e a [documentação da API](#documentação-da-api) respondem sem token. Uma rota nova já nasce fechada: sem política declarada, ela ainda exige um dos quatro papéis.
@@ -191,6 +193,8 @@ O arquivo [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.htt
 | `POST /loans` | Concede um empréstimo sem juros: principal, data opcional e parcelas que somam o principal | `201` com o contrato `Active`, ou `202` se ficou `PendingGrant` |
 | `POST /loans/{id}/payments` | Paga a próxima parcela em aberto, pelo valor exato (`number`, `amount`, `paymentDate` opcional) | `200` com a parcela `Paid`, ou `202` se ficou `PendingPosting` |
 | `GET /loans?asOf=yyyy-MM-dd&page=1&pageSize=50` | Contratos com saldo devedor na data, com o cliente e o saldo por faixa de vencimento (vencido, até 90 dias, mais de 90 dias) | `200` |
+| `GET /reports` | Arquivos do [relatório regulatório](#relatório-regulatório), do mês mais recente ao mais antigo. Um mês tem um arquivo por execução | `200` com `referenceMonth`, `fileName`, `generatedAt`, `size` (em bytes) e `sha256` |
+| `GET /reports/{yyyy-MM}/{arquivo}` | Baixa um arquivo da lista | `200` com o XML como anexo |
 
 - **Login:** toda rota pede um token, e o papel decide o que ele pode ([Login local](#login-local)).
 - **Data contábil:** depósito, saque, transferência e estorno aceitam `bookingDate`. Sem ele, vale a data de hoje no fuso de São Paulo. No estorno, o corpo inteiro é opcional. A data pode ser retroativa desde que o período esteja aberto ([ADR 0005](docs/adr/0005-data-contabil-com-fechamento-mensal.md)). O calendário começa em `2026-01` ([ADR 0009](docs/adr/0009-periodo-inicial-do-calendario-contabil.md)).
@@ -257,12 +261,13 @@ As duas APIs publicam o próprio contrato em OpenAPI 3.1, gerado do código. Com
 
 ## Frontend
 
-Uma aplicação React + TypeScript em [`frontend/`](frontend/), para o analista e o supervisor de back office. Hoje ela tem o login e as telas de conciliação, de saldo e extrato e de períodos. A tela de relatórios ainda não foi construída.
+Uma aplicação React + TypeScript em [`frontend/`](frontend/), para o analista e o supervisor de back office. Ela tem o login e as telas de conciliação, de saldo e extrato, de relatórios e de períodos.
 
 Com o `docker compose up` rodando, abra `http://localhost:3000` e entre com um dos usuários do [login local](#login-local).
 
 - **Conciliação** (`/conciliacao`): as divergências de uma data, com uma frase que explica cada uma. Abre no dia anterior, porque o extrato de um dia chega na manhã seguinte. As setas ↑ e ↓ percorrem os itens, e o endereço guarda a data, a aba e o item, então um link reabre a mesma tela. Para ver dados, execute o [roteiro dos 4 status](#roteiro-os-4-status) e abra `http://localhost:3000/conciliacao?data=2026-11-20`.
 - **Saldo e extrato** (`/saldo-e-extrato`): procura o cliente por uma parte do nome e mostra o saldo da conta dele numa data (hoje, se nenhuma for escolhida) e o extrato até essa data, em páginas de 50 lançamentos, do mais antigo ao mais recente. O endereço guarda o cliente (só o id, nunca o nome nem o CPF), a data e a página.
+- **Relatórios** (`/relatorios`): os arquivos do relatório regulatório, do mês mais recente ao mais antigo, com a data, o tamanho e o SHA-256 de cada um. O supervisor baixa o arquivo por ali. O analista vê a mesma lista, sem o botão, porque o arquivo traz o CPF completo dos clientes.
 - **Períodos** (`/periodos`): os meses do calendário contábil, do atual ao primeiro, cada um aberto ou fechado. O supervisor fecha por ali o próximo período, depois de uma confirmação, porque o fechamento não tem volta. O analista vê a mesma lista, sem o botão. Se a rede cair antes da resposta, tentar de novo na mesma caixa de diálogo repete a chave de idempotência.
 - **Login:** Authorization Code com PKCE, com o `oidc-client-ts`. O token fica só na memória da página: ao recarregar, o Keycloak devolve a sessão sem pedir senha. O token é renovado 1 minuto antes de vencer, então a sessão dura enquanto a aba estiver aberta, até o limite de 10 horas do Keycloak.
 - **Papel na tela é conveniência.** Quem decide é a API, que confere o papel no token a cada chamada.
@@ -495,6 +500,8 @@ Os comandos abaixo usam datas de dezembro de 2026: `2026-10` é o penúltimo mê
    docker compose run --rm -T --entrypoint aws floci-init s3 ls s3://regulatory-reports --recursive
    ```
 
+   O arquivo também aparece em `http://localhost:3000/relatorios`, e o `bruno.costa`, que é supervisor, pode baixá-lo.
+
 4. Estorne uma concessão com data contábil no mês aberto e feche o mês. A última seção do [`CoreBanking.Api.http`](src/Hosts/CoreBanking.Api/CoreBanking.Api.http) faz isso: acha um contrato, mostra o lançamento da concessão dele na conta `1.6.1` e o estorna com `bookingDate` em `2026-11-20`. O ledger aceita o estorno, mas o contrato continua com o saldo devedor no Credit ([ADR 0012](docs/adr/0012-integracao-credit-ledger-por-idempotencia.md)).
 
 5. Gere o relatório desse mês. O processo sai com `1`, e a diferença é o principal do contrato estornado:
@@ -529,6 +536,7 @@ No PowerShell, o código de saída do último comando fica em `$LASTEXITCODE`; n
 | 404 | `request.route_not_found` | Rota inexistente |
 | 404 | `account.not_found`, `journal_entry.not_found` | Conta ou lançamento inexistente. Nas rotas por código, também uma conta de cliente |
 | 404 | `customer.not_found`, `loan.not_found` | Cliente inexistente na consulta por id ou na concessão, ou pagamento de um contrato inexistente |
+| 404 | `report.not_found` | Download de um relatório que não está no bucket |
 | 404 | `statement.not_found` | Conciliação de uma data sem extrato enviado |
 | 405 | `request.method_not_allowed` | Método HTTP que a rota não aceita |
 | 413 | `request.too_large` | Extrato com mais de 5 MB |
@@ -625,7 +633,7 @@ tests/
 ├─ CoreBanking.StatementGenerator.Tests
 ├─ CoreBanking.Auth.Client.Tests
 └─ CoreBanking.Testing                       o init.sql do banco, os logins e os tokens de teste, para as fixtures
-frontend/                      aplicação React: login, conciliação, saldo e extrato, períodos, e testes de tela
+frontend/                      aplicação React: login, conciliação, saldo e extrato, relatórios, períodos, e testes de tela
 db/                            imagem do db-init e o script que cria databases e logins
 keycloak/                      imagem do Keycloak e o realm de demonstração
 scripts/                       verificação do CI: imagens e Actions fixadas

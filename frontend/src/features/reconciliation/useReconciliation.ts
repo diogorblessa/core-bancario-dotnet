@@ -87,6 +87,8 @@ export function useReconciliation({
     refetch: query.refetch,
     hasNextPage,
     isFetchingNextPage: query.isFetchingNextPage,
+    /** The last try to load one more page failed. The items already loaded stay. */
+    hasNextPageFailed: isFetchNextPageError && !query.isFetchingNextPage,
     fetchNextPage,
   }
 }

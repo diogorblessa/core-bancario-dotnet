@@ -1,9 +1,12 @@
 using System.Reflection;
 using System.Text.Json.Serialization;
 
+using Amazon.S3;
+
 using CoreBanking.Api.Endpoints;
 using CoreBanking.Api.ErrorHandling;
 using CoreBanking.Api.Json;
+using CoreBanking.Api.Reports;
 using CoreBanking.Credit.Infrastructure;
 using CoreBanking.Hosting.Auth;
 using CoreBanking.Hosting.Cors;
@@ -13,6 +16,7 @@ using CoreBanking.Ledger.Infrastructure.Persistence;
 
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -22,6 +26,26 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddLedgerModule(builder.Configuration);
 builder.Services.AddCreditModule(builder.Configuration);
 builder.Services.AddSingleton<HandlerRunner>();
+
+// The bucket where the regulatory worker stores its files. One client for the process: it is thread-safe and keeps its
+// connections. Credentials come from the SDK's chain (environment variables, profile, role). With S3:ServiceUrl it
+// talks to the emulator; without it, to the real AWS.
+builder.Services.AddOptions<ReportStorageOptions>()
+    .Bind(builder.Configuration.GetSection(ReportStorageOptions.Section))
+    .Validate(options => !string.IsNullOrWhiteSpace(options.BucketName), $"{ReportStorageOptions.Section}:BucketName is required.")
+    .ValidateOnStart();
+builder.Services.AddSingleton<IAmazonS3>(services =>
+{
+    var storage = services.GetRequiredService<IOptions<ReportStorageOptions>>().Value;
+    var config = new AmazonS3Config { ForcePathStyle = storage.ForcePathStyle };
+    if (storage.ServiceUrl is not null)
+    {
+        config.ServiceURL = storage.ServiceUrl.ToString();
+    }
+
+    return new AmazonS3Client(config);
+});
+builder.Services.AddSingleton<S3ReportReader>();
 builder.Services.AddCoreBankingAuth(builder.Configuration);
 builder.Services.AddCoreBankingCors(builder.Configuration);
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
@@ -118,5 +142,6 @@ var routes = app.MapGroup(string.Empty)
     .ProducesProblem(StatusCodes.Status403Forbidden);
 routes.MapLedgerEndpoints();
 routes.MapCreditEndpoints();
+routes.MapReportEndpoints();
 
 app.Run();

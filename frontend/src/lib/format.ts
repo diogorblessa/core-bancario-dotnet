@@ -56,3 +56,28 @@ const monthInWords = new Intl.DateTimeFormat("pt-BR", {
 /** "2026-01" as "janeiro de 2026". */
 export const formatMonth = (period: string) =>
   monthInWords.format(new Date(`${period}-01T00:00:00Z`))
+
+const sizeIn = (
+  unit: "byte" | "kilobyte" | "megabyte",
+  unitDisplay: "long" | "short"
+) =>
+  new Intl.NumberFormat("pt-BR", {
+    style: "unit",
+    unit,
+    unitDisplay,
+    maximumFractionDigits: 1,
+  })
+const sizeInBytes = sizeIn("byte", "long")
+const sizeInKilobytes = sizeIn("kilobyte", "short")
+const sizeInMegabytes = sizeIn("megabyte", "short")
+
+/** The size of a file, as a file manager shows it. */
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1000) {
+    return sizeInBytes.format(bytes)
+  }
+  // From here on, kilobytes would round up to "1.000 kB".
+  return bytes < 999_950
+    ? sizeInKilobytes.format(bytes / 1000)
+    : sizeInMegabytes.format(bytes / 1_000_000)
+}

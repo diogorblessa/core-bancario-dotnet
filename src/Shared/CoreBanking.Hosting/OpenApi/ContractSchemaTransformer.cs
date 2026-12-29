@@ -23,7 +23,7 @@ public sealed class ContractSchemaTransformer : IOpenApiSchemaTransformer
 
         // The web defaults also read numbers sent as text, and the generator describes "integer or string".
         // The hosts always write a number.
-        else if (valueType == typeof(int))
+        else if (valueType == typeof(int) || valueType == typeof(long))
         {
             schema.Type = JsonSchemaType.Integer | nullable;
             schema.Pattern = null;

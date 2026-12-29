@@ -9,6 +9,7 @@ import { ErrorState } from "@/components/ErrorState"
 import { BalancesPage } from "@/features/balances/BalancesPage"
 import { PeriodsPage } from "@/features/periods/PeriodsPage"
 import { ReconciliationPage } from "@/features/reconciliation/ReconciliationPage"
+import { ReportsPage } from "@/features/reports/ReportsPage"
 import { AppShell } from "./AppShell"
 import { Page } from "./Page"
 
@@ -28,7 +29,7 @@ export const routes: RouteObject[] = [
             path: "saldo-e-extrato",
             element: <BalancesPage />,
           },
-          { path: "relatorios", element: <PendingScreen title="Relatórios" /> },
+          { path: "relatorios", element: <ReportsPage /> },
           { path: "periodos", element: <PeriodsPage /> },
           { path: "*", element: <NotFound /> },
         ],
@@ -38,17 +39,6 @@ export const routes: RouteObject[] = [
 ]
 
 export const createRouter = () => createBrowserRouter(routes)
-
-/** Holds the address of a screen that does not exist yet. */
-function PendingScreen({ title }: { title: string }) {
-  return (
-    <Page title={title}>
-      <p className="text-muted-foreground">
-        Esta tela ainda não foi construída.
-      </p>
-    </Page>
-  )
-}
 
 function NotFound() {
   return (

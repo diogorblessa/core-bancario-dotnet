@@ -103,9 +103,10 @@ function Pages({
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span role="status" className="text-muted-foreground tabular-nums">
-        Página {page} de {lastPage}
+        Página {page.toLocaleString("pt-BR")} de{" "}
+        {lastPage.toLocaleString("pt-BR")}
       </span>
-      <div className="flex gap-1">
+      <div className="flex flex-wrap gap-1">
         {buttons.map(({ label, to, disabled }) => (
           <Button
             key={label}

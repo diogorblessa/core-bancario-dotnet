@@ -4,6 +4,7 @@ import {
   formatBRL,
   formatDate,
   formatDateTime,
+  formatFileSize,
   formatMonth,
 } from "./format"
 
@@ -48,4 +49,16 @@ describe("dates", () => {
 test("a month is written out", () => {
   expect(formatMonth("2026-01")).toBe("janeiro de 2026")
   expect(formatMonth("2026-12")).toBe("dezembro de 2026")
+})
+
+test.each([
+  [0, "0 byte"],
+  [999, "999 bytes"],
+  [1000, "1 kB"],
+  [2412, "2,4 kB"],
+  [999_949, "999,9 kB"],
+  [999_950, "1 MB"],
+  [12_340_000, "12,3 MB"],
+])("a file of %i bytes has %s", (bytes, text) => {
+  expect(formatFileSize(bytes)).toBe(text)
 })
