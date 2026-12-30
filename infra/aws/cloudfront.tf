@@ -6,6 +6,25 @@ resource "aws_cloudfront_origin_access_control" "web" {
   signing_protocol                  = "sigv4"
 }
 
+# The private connection from CloudFront to the load balancer. The service only accepts a VPC with an internet gateway,
+# although this traffic does not use it.
+resource "aws_cloudfront_vpc_origin" "services" {
+  vpc_origin_endpoint_config {
+    name                   = "${local.project}-services"
+    arn                    = aws_lb.main.arn
+    http_port              = 80
+    https_port             = 443
+    origin_protocol_policy = "http-only"
+
+    origin_ssl_protocols {
+      items    = ["TLSv1.2"]
+      quantity = 1
+    }
+  }
+
+  depends_on = [aws_internet_gateway.main]
+}
+
 resource "aws_cloudfront_function" "this" {
   for_each = toset(["login-paths-only", "page-headers", "page-routes"])
 
@@ -41,16 +60,8 @@ resource "aws_cloudfront_distribution" "main" {
     origin_id   = "services"
     domain_name = aws_lb.main.dns_name
 
-    custom_origin_config {
-      http_port              = 80
-      https_port             = 443
-      origin_protocol_policy = "http-only"
-      origin_ssl_protocols   = ["TLSv1.2"]
-    }
-
-    custom_header {
-      name  = "X-Origin-Verify"
-      value = random_password.origin_header.result
+    vpc_origin_config {
+      vpc_origin_id = aws_cloudfront_vpc_origin.services.id
     }
   }
 

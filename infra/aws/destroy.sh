@@ -15,7 +15,9 @@ destroy() {
 }
 
 # A network interface may take minutes to be released, and then what depends on it fails the first time.
-destroy || { sleep 120; destroy; }
+# If it fails twice, the images and the check below still go ahead, and the script fails at the end.
+failed=0
+destroy || { sleep 120; destroy; } || failed=1
 
 # By name, as the queries below: the roles cannot list what is not the project's.
 for name in api credit-migrator db-init keycloak ledger-migrator reconciliation reconciliation-migrator regulatory-worker; do
@@ -43,3 +45,8 @@ if [[ -n $left ]]; then
 fi
 
 echo "Nothing left that costs money."
+
+if [[ $failed == 1 ]]; then
+    echo "But the destroy did not finish: run it again to remove the rest."
+    exit 1
+fi

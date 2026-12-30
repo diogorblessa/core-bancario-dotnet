@@ -600,7 +600,7 @@ O Terraform de [`infra/aws`](infra/aws) cria o sistema inteiro para uma sessão 
 |---|---|
 | Endereço público, com HTTPS | CloudFront: a página na raiz, as APIs em `/api` e o login em `/auth` |
 | Página | S3, que só o CloudFront lê |
-| APIs, conciliação e Keycloak | ECS Fargate, atrás de um load balancer que só aceita o CloudFront |
+| APIs, conciliação e Keycloak | ECS Fargate, atrás de um load balancer sem endereço público, que só o CloudFront alcança |
 | Criação dos bancos, migrations e relatório | Tarefas do ECS que rodam uma vez e terminam |
 | Banco | RDS SQL Server 2025 Express, numa sub-rede sem saída para a internet |
 | Mensageria | Amazon MQ com RabbitMQ 4.3, na mesma situação |
@@ -613,15 +613,15 @@ O Terraform de [`infra/aws`](infra/aws) cria o sistema inteiro para uma sessão 
 
 Antes de um segundo `deploy`, cancele o run do primeiro, senão a salvaguarda dele apaga a sessão nova. Um run cancelado perde a salvaguarda: se ele já tinha criado algo, dispare o `destroy`.
 
-Pelos preços de tabela, a sessão custa cerca de US$ 0,31 por hora. O broker é quase metade disso.
+Pelos preços de tabela, a sessão custa cerca de US$ 0,30 por hora. O broker é quase metade disso.
 
 **Segurança**
-- As senhas vão direto para o Secrets Manager, sem passar pelo estado nem pelo plano do Terraform. As exceções são a do broker, que o provider não aceita de outra forma, e o cabeçalho secreto entre o CloudFront e o load balancer. As duas mudam a cada sessão, e as versões antigas do estado expiram em 7 dias.
+- As senhas vão direto para o Secrets Manager, sem passar pelo estado nem pelo plano do Terraform. A exceção é a do broker, que o provider não aceita de outra forma. Ela muda a cada sessão, e as versões antigas do estado expiram em 7 dias.
 - As conexões com o banco conferem o certificado do RDS. As CAs estão em [`certs/`](certs) e entram nas imagens.
 - Do Keycloak, só o realm `core-banking` é público. O console de administração e o realm `master` respondem `403`, e nenhum administrador é criado.
 - O log do workflow é público, porque o repositório é. O ID da conta, os IDs das roles e as senhas são mascarados, e o plano do Terraform não é mostrado.
 
-**Limite conhecido:** entre o CloudFront e o load balancer, o tráfego vai em HTTP, porque um certificado exigiria um domínio próprio. Por isso o ambiente só recebe dados fictícios e senhas descartáveis.
+**Limite conhecido:** entre o CloudFront e o load balancer, o tráfego vai em HTTP, mas por uma conexão privada da AWS (VPC origin). HTTPS nesse trecho exigiria um domínio próprio. O ambiente só recebe dados fictícios e senhas descartáveis.
 
 ## Regras de negócio e códigos de erro
 

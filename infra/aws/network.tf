@@ -1,5 +1,5 @@
-# Two public subnets, for the load balancer and the tasks, and two private ones, for the database and the broker. No NAT
-# gateway, which costs more than the tasks: they have a public address to go out, and only the load balancer gets in.
+# Two public subnets, for the tasks, and two private ones, for the load balancer, the database and the broker. No NAT
+# gateway: the tasks have a public address to go out, and only the load balancer gets in.
 resource "aws_vpc" "main" {
   cidr_block           = "10.40.0.0/16"
   enable_dns_hostnames = true

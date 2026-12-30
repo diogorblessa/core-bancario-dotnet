@@ -22,7 +22,7 @@
 | BUG-018 | Corrigido | Cada requisição autenticada gera uma linha de log com método, caminho, status, `UserId` e `ClientId`, seja qual for a resposta. A query string fica de fora, porque a busca de clientes pode trazer um CPF | `LoggingTests.AuthenticatedRequest_LogsWhoAskedAndTheAnswer` (200, 403, 404 e 422), `AuthorizationTests.UploadStatement_LogsWhoSentIt` |
 | BUG-019 | **Resolvido** | O workflow mascara o ID interno das duas roles antes de assumi-las, falha se o segredo faltar e não mostra o plano do Terraform. O log publicado foi apagado | Run 52641889913: 0 ocorrências do ID da conta e do ID da role. Para o plano, ver o Adendo |
 | DEBT-017 | Corrigido | CSP, HSTS, `nosniff` e `Referrer-Policy` numa função do CloudFront, só na página; HTTP redireciona para HTTPS | `functions.test.mjs`; no ensaio local, `aws-smoke`. Conferir na sessão |
-| DEBT-018 | Parcial | As dez senhas geradas ficam só no Secrets Manager. A do broker e o cabeçalho da origem continuam no estado, trocados a cada sessão, e as versões antigas expiram em 7 dias | Adendo |
+| DEBT-018 | Parcial | Dez das onze senhas ficam só no Secrets Manager. A do broker continua no estado, trocada a cada sessão, e as versões antigas expiram em 7 dias | Adendo |
 | DEBT-019 | **Resolvido** | O `aws-smoke` roda sem trace, vídeo nem relatório, e o artefato leva só as imagens das telas | `playwright.aws-smoke.config.ts`, `aws-deploy.yml` |
 | DEBT-020 | Corrigido | Os endereços de volta do login são exatos e vêm do ambiente, o `admin-cli` do realm está desligado, e os logins com sucesso vão para o log. Do Keycloak, só `/auth/realms/core-banking/` e `/auth/resources/` são públicos: a regra está no CloudFront e, de novo, no load balancer. Nenhum administrador é criado | Tabela abaixo; `functions.test.mjs` (15 caminhos recusados); `aws-smoke` no ensaio local. Conferir na sessão |
 | DEBT-021 | Aceito | Registrado nas limitações do README | — |
@@ -195,12 +195,12 @@ Na stack isolada, com tokens reais:
 
 ## Adendo — Revisão do deploy, antes da sessão na AWS
 
-**Data:** 2026-12-29. **Escopo:** `infra/aws`, as mudanças em `infra/bootstrap`, o workflow `aws-deploy.yml` e as CAs do RDS nas imagens. Nada foi criado na conta. A revisão é do próprio autor, sem segunda pessoa.
+**Data:** 2026-12-29. **Escopo:** `infra/aws`, as mudanças em `infra/bootstrap`, o workflow `aws-deploy.yml` e as CAs do RDS nas imagens. Nada foi criado na conta. A revisão é do próprio autor, sem segunda pessoa; uma revisão automática dos commits trouxe os pontos do npm e do load balancer.
 
 **Como foi conferido**
-- `terraform apply` e `destroy` completos num emulador (Floci), com os 77 recursos;
+- `terraform apply` e `destroy` num emulador (Floci). O emulador não tem o VPC origin do CloudFront: os outros 76 recursos foram testados com uma origem comum no lugar dele;
 - `terraform plan` contra a conta real, só leitura: 77 a criar, sem erro nem aviso;
-- cada chamada que o Terraform fez no emulador, simulada contra as duas roles reais (`iam simulate-principal-policy`);
+- as chamadas que o Terraform fez no emulador, simuladas contra as permissões das duas roles, e as do VPC origin, contra as políticas novas;
 - o sistema com TLS verificado no banco e no broker, com uma CA de teste.
 
 **Problemas encontrados e corrigidos**
@@ -213,10 +213,12 @@ Na stack isolada, com tokens reais:
 | Uma consulta recusada na conferência final contava como "nada sobrou" | Custo escondido | O script falha quando a consulta falha | Testado com um broker esquecido e com uma consulta recusada |
 | Se a AWS devolvesse o tipo do broker em maiúsculas, um segundo `apply` recriaria o broker | Cerca de 20 minutos perdidos | A diferença é ignorada | Emulador: segundo `plan` sem mudanças |
 | O `npm ci` rodava no job com a credencial da AWS | Um pacote npm malicioso poderia usá-la | A construção da página e o teste das telas rodam em jobs sem acesso à AWS. O teste recebe cifrada a senha de um usuário de demonstração | `actionlint`; conferir no primeiro run |
+| O load balancer tinha endereço público, e as senhas de login chegavam a ele em HTTP | Tráfego sem cifra entre endereços públicos | Load balancer interno, ligado ao CloudFront por um VPC origin. O cabeçalho secreto, que ficava no estado, deixou de existir | `plan` na conta real e simulação das permissões; conferir na sessão |
+| Se a destruição falhasse, o script parava antes de apagar as imagens e de conferir o que sobrou | Custo escondido | As duas etapas rodam sempre, e o script falha no fim | Testado com uma destruição que falha |
 | O worker também lista o bucket, e o plano só previa gravar | O relatório falharia | `s3:ListBucket` na role do worker | Leitura do código (`S3ReportStore`) |
 
 **TLS:** com a CA certa, o `db-init`, os migrators, as duas APIs e o Keycloak conectaram. Com as CAs do RDS, que não assinaram aquele servidor, todos recusaram a conexão.
 
-**Limites aceitos:** HTTP entre o CloudFront e o load balancer, sem domínio próprio; a senha do broker e o cabeçalho da origem no estado; tarefas com endereço público, para dispensar o NAT, mas sem porta aberta para a internet.
+**Limites aceitos:** HTTP entre o CloudFront e o load balancer, por conexão privada da AWS; a senha do broker no estado; tarefas com endereço público, para dispensar o NAT, mas sem porta aberta para a internet.
 
-**O que só a sessão prova:** as permissões com os serviços reais, o tempo de criação, o Keycloak criando as tabelas no `db.t3.micro` e a conexão com o certificado do RDS.
+**O que só a sessão prova:** o VPC origin, inclusive se o grupo de segurança que a AWS cria para ele some a tempo de apagar a VPC; as permissões com os serviços reais; o tempo de criação, o Keycloak criando as tabelas no `db.t3.micro` e a conexão com o certificado do RDS.
