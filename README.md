@@ -59,7 +59,7 @@ O saldo tem controle de versão (`rowversion`). Se outra operação gravou antes
 
 ### Avisar a conciliação sem perder nem repetir eventos
 
-Gravar no banco e publicar na fila são duas operações, e uma pode falhar sem a outra. O evento é gravado no banco junto com o lançamento (**outbox**), e um processo o publica depois, até o RabbitMQ confirmar. Do outro lado, a conciliação registra cada mensagem recebida (**inbox**) e descarta as cópias. Uma falha temporária volta em 5 segundos. O que não tem conserto vai para uma fila separada (DLQ), à espera de uma pessoa. [ADR 0010](docs/adr/0010-mensageria-com-rabbitmq-client.md)
+Gravar no banco e publicar na fila são duas operações, e uma pode falhar sem a outra. O evento é gravado no banco junto com o lançamento (**outbox**), e um serviço em segundo plano o publica depois, até o RabbitMQ confirmar. Do outro lado, a conciliação registra cada mensagem recebida (**inbox**) e descarta as cópias. Uma falha temporária volta em 5 segundos. O que não tem conserto vai para uma fila separada (DLQ), à espera de uma pessoa. [ADR 0010](docs/adr/0010-mensageria-com-rabbitmq-client.md)
 
 ![Fluxo da conciliação: o ledger grava o lançamento e o outbox, o relay publica no RabbitMQ, o consumidor grava o item, e o extrato do banco é comparado com ele](docs/architecture/fluxo-conciliacao.png)
 
