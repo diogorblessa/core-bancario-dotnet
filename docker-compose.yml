@@ -70,9 +70,13 @@ services:
   # (db/init/init.sql), then exits with code 0. Only it and the sqlserver healthcheck connect as sa. What each login
   # may do comes from the migrations.
   db-init:
-    build: ./db
+    build:
+      context: .
+      dockerfile: db/Dockerfile
     environment:
       DB_SERVER: sqlserver
+      # The container's certificate is self-signed.
+      DB_TRUST_SERVER_CERTIFICATE: "true"
       DB_ADMIN_USER: sa
       DB_ADMIN_PASSWORD: ${MSSQL_SA_PASSWORD:-CoreBanking_Dev_2026!}
       LEDGER_DATABASE: CoreBanking
@@ -192,7 +196,9 @@ services:
   # The identity provider (OIDC), with the core-banking realm of keycloak/core-banking-realm.json. The realm is imported
   # only when it does not exist yet, so the client secrets and user passwords below count on the first start only.
   keycloak:
-    build: ./keycloak
+    build:
+      context: .
+      dockerfile: keycloak/Dockerfile
     environment:
       KC_DB_URL: jdbc:sqlserver://sqlserver:1433;databaseName=keycloak;encrypt=true;trustServerCertificate=true;sendStringParametersAsUnicode=false
       KC_DB_USERNAME: keycloak
