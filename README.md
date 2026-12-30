@@ -613,6 +613,19 @@ O Terraform de [`infra/aws`](infra/aws) cria o sistema inteiro para uma sessão 
 
 Antes de um segundo `deploy`, cancele o run do primeiro, senão a salvaguarda dele apaga a sessão nova. Um run cancelado perde a salvaguarda: se ele já tinha criado algo, dispare o `destroy`.
 
+**Se o `deploy` for interrompido enquanto o Terraform roda**, a trava do estado pode ficar presa, e o `destroy` falha com `Error acquiring the state lock`. Para recuperar:
+
+1. Confira que nenhum run está em andamento e copie o `ID` que aparece no erro.
+2. Em `infra/aws`, com a credencial de administrador, rode `terraform init -backend-config="bucket=<state_bucket>"` e `terraform force-unlock <ID>`.
+3. Dispare o `destroy` de novo.
+4. O que estava sendo criado na hora da interrupção pode não estar no estado, e o `destroy` não o apaga. Se o script listar o banco ou o broker, espere a criação terminar, apague-os com os comandos abaixo e repita o `destroy`. Para qualquer outro item da lista, use o console.
+
+```bash
+aws rds delete-db-instance --db-instance-identifier core-bancario-db --skip-final-snapshot
+aws mq list-brokers --query 'BrokerSummaries[].[BrokerName,BrokerId]' --output text
+aws mq delete-broker --broker-id <BrokerId>
+```
+
 Pelos preços de tabela, a sessão custa cerca de US$ 0,30 por hora. O broker é quase metade disso.
 
 **Segurança**
@@ -621,7 +634,11 @@ Pelos preços de tabela, a sessão custa cerca de US$ 0,30 por hora. O broker é
 - Do Keycloak, só o realm `core-banking` é público. O console de administração e o realm `master` respondem `403`, e nenhum administrador é criado.
 - O log do workflow é público, porque o repositório é. O ID da conta, os IDs das roles e as senhas são mascarados, e o plano do Terraform não é mostrado.
 
-**Limite conhecido:** entre o CloudFront e o load balancer, o tráfego vai em HTTP, mas por uma conexão privada da AWS (VPC origin). HTTPS nesse trecho exigiria um domínio próprio. O ambiente só recebe dados fictícios e senhas descartáveis.
+**Limites conhecidos**
+- Entre o CloudFront e o load balancer, o tráfego vai em HTTP, mas por uma conexão privada da AWS (VPC origin). HTTPS nesse trecho exigiria um domínio próprio.
+- Por causa desse trecho, o Keycloak grava os cookies de login sem o atributo `Secure`. O CloudFront redireciona todo acesso para HTTPS, e a página envia HSTS.
+
+O ambiente só recebe dados fictícios e senhas descartáveis.
 
 ## Regras de negócio e códigos de erro
 

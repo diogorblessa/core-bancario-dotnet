@@ -22,6 +22,12 @@ resource "aws_cloudfront_vpc_origin" "services" {
     }
   }
 
+  # The default, 15 minutes, is also the longest that AWS says it can take.
+  timeouts {
+    create = "30m"
+    delete = "30m"
+  }
+
   depends_on = [aws_internet_gateway.main]
 }
 

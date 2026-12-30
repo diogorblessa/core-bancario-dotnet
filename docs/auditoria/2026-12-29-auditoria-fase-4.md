@@ -195,7 +195,7 @@ Na stack isolada, com tokens reais:
 
 ## Adendo — Revisão do deploy, antes da sessão na AWS
 
-**Data:** 2026-12-29. **Escopo:** `infra/aws`, as mudanças em `infra/bootstrap`, o workflow `aws-deploy.yml` e as CAs do RDS nas imagens. Nada foi criado na conta. A revisão é do próprio autor, sem segunda pessoa; uma revisão automática dos commits trouxe os pontos do npm e do load balancer.
+**Data:** 2026-12-29. **Escopo:** `infra/aws`, as mudanças em `infra/bootstrap`, o workflow `aws-deploy.yml` e as CAs do RDS nas imagens. Nada foi criado na conta. A revisão é do próprio autor, sem segunda pessoa; uma revisão automática dos commits trouxe os pontos do npm e do load balancer, e um agente de IA que não participou da escrita revisou o PR e trouxe os quatro últimos da tabela.
 
 **Como foi conferido**
 - `terraform apply` e `destroy` num emulador (Floci). O emulador não tem o VPC origin do CloudFront: os outros 76 recursos foram testados com uma origem comum no lugar dele;
@@ -216,9 +216,13 @@ Na stack isolada, com tokens reais:
 | O load balancer tinha endereço público, e as senhas de login chegavam a ele em HTTP | Tráfego sem cifra entre endereços públicos | Load balancer interno, ligado ao CloudFront por um VPC origin. O cabeçalho secreto, que ficava no estado, deixou de existir | `plan` na conta real e simulação das permissões; conferir na sessão |
 | Se a destruição falhasse, o script parava antes de apagar as imagens e de conferir o que sobrou | Custo escondido | As duas etapas rodam sempre, e o script falha no fim | Testado com uma destruição que falha |
 | O worker também lista o bucket, e o plano só previa gravar | O relatório falharia | `s3:ListBucket` na role do worker | Leitura do código (`S3ReportStore`) |
+| A role de deploy não tinha `ec2:GetSecurityGroupsForVpc`, que a AWS pode exigir ao criar um load balancer | O `deploy` poderia falhar, com o banco e o broker já criados | Permissão acrescentada, só de leitura | Simulação: permitido; conferir na sessão |
+| A falta do segredo `SCREENS_KEY` só aparecia depois de tudo criado | O `deploy` falharia no fim | Conferida no primeiro passo | `actionlint`; conferir no primeiro run |
+| O workflow esperava o Keycloak por 5 minutos, e o serviço tem 10 para iniciar | O `deploy` poderia falhar com o Keycloak ainda subindo | Espera de 10 minutos. O prazo do VPC origin também subiu, de 15 para 30 | Conferir na sessão |
+| Um `deploy` interrompido deixa a trava do estado presa | A destruição falharia, e os recursos continuariam gerando custo | Recuperação descrita no README | Reproduzido com um `apply` interrompido: a destruição falhou com a trava e passou depois do `force-unlock` |
 
 **TLS:** com a CA certa, o `db-init`, os migrators, as duas APIs e o Keycloak conectaram. Com as CAs do RDS, que não assinaram aquele servidor, todos recusaram a conexão.
 
-**Limites aceitos:** HTTP entre o CloudFront e o load balancer, por conexão privada da AWS; a senha do broker no estado; tarefas com endereço público, para dispensar o NAT, mas sem porta aberta para a internet.
+**Limites aceitos:** HTTP entre o CloudFront e o load balancer, por conexão privada da AWS, e, por causa dele, cookies do Keycloak sem `Secure`; a senha do broker no estado; tarefas com endereço público, para dispensar o NAT, mas sem porta aberta para a internet.
 
 **O que só a sessão prova:** o VPC origin, inclusive se o grupo de segurança que a AWS cria para ele some a tempo de apagar a VPC; as permissões com os serviços reais; o tempo de criação, o Keycloak criando as tabelas no `db.t3.micro` e a conexão com o certificado do RDS.

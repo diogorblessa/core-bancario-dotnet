@@ -63,6 +63,12 @@ jobs:
       url: ${{ steps.infrastructure.outputs.url }}
       supervisor: ${{ steps.passwords.outputs.supervisor }}
     steps:
+      # Used only after everything is created, so its absence must stop the run here.
+      - name: Check the key of the screens job
+        env:
+          SCREENS_KEY: ${{ secrets.SCREENS_KEY }}
+        run: test -n "$SCREENS_KEY"
+
       # The unique id of a role (AROA...) encodes the account id.
       - name: Mask the role id
         env:
@@ -141,8 +147,9 @@ jobs:
           done
           aws ecs wait services-stable --cluster core-bancario --services "${services[@]}"
 
+          # Up to 10 minutes, as the grace period of the services: Keycloak creates its tables on the first start.
           for path in auth/realms/core-banking/.well-known/openid-configuration api/ledger/health/ready api/reconciliation/health/ready; do
-            curl --silent --show-error --fail --retry 30 --retry-delay 10 --retry-all-errors --output /dev/null "$URL/$path"
+            curl --silent --show-error --fail --retry 60 --retry-delay 10 --retry-all-errors --output /dev/null "$URL/$path"
           done
 
       - name: Read the passwords of the demonstration
@@ -150,7 +157,6 @@ jobs:
         env:
           SCREENS_KEY: ${{ secrets.SCREENS_KEY }}
         run: |
-          test -n "$SCREENS_KEY"
           passwords=$(aws secretsmanager get-secret-value --secret-id core-bancario/passwords --query SecretString --output text)
           jq -r '.[] | "::add-mask::" + .' <<< "$passwords"
           jq -r '"operations=" + .["operations-client"]' <<< "$passwords" >> "$GITHUB_OUTPUT"
