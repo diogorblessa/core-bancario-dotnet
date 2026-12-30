@@ -93,27 +93,27 @@ def save(name, w, h, title, subtitle, parts, bg=BG):
 
 
 # ---------- banner ----------
-# A conciliação em desenho: cada traço da esquerda acha o par de mesmo tamanho na direita, e um fica sem par.
-LINE, AMBER, L, R = "#A9CDBF", "#F2B04B", 900, 1040
-widths = [84, 52, 104, 68, 40, 92, 60, 76]
-pairs = {0: 1, 1: 0, 2: 3, 3: 2, 5: 4, 6: 6, 7: 5}  # posição na esquerda: posição na direita
-art = ""
-for i, w in enumerate(widths):
-    y, color = 44 + 30 * i, LINE if i in pairs else AMBER
-    art += f'<rect x="{L - w}" y="{y - 5}" width="{w}" height="10" rx="5" fill="{color}"/>'
-    if i in pairs:
-        y2 = 59 + 30 * pairs[i]
-        art += f'<rect x="{R}" y="{y2 - 5}" width="{w}" height="10" rx="5" fill="{color}"/>'
-        art += (f'<path d="M{L + 10},{y} C{L + 70},{y} {R - 70},{y2} {R - 10},{y2}" fill="none" stroke="{color}" '
-                f'stroke-width="1.8" stroke-opacity=".6"/>')
-    else:
-        art += f'<path d="M{L + 10},{y} h34" stroke="{color}" stroke-width="2.2" stroke-dasharray="5 5"/>'
-        art += f'<circle cx="{L + 52}" cy="{y}" r="6" fill="{C["app"]}" stroke="{color}" stroke-width="2.2"/>'
-save("banner", 1200, 300, "", "", [
-    text(64, 150, "Core bancário em .NET", 60, "#fff", 700),
-    text(64, 200, "Ledger contábil, conciliação e relatório de crédito", 25, "#CFE0DA"),
-    art,
-], C["app"])
+# Mesmo estilo do banner do perfil no GitHub. As duas fontes vêm do Google Fonts, então gerar o banner pede internet.
+NIGHT, ACCENT, GRAY, DOT = "#0B0F17", "#A78BFA", "#9BA6B2", "#30363D"
+TITLE, MONO = "'Space Grotesk', sans-serif", "'JetBrains Mono', monospace"
+
+
+def styled(font, spacing, element):
+    return f'<g font-family="{font}" letter-spacing="{spacing}">{element}</g>'
+
+
+save("banner", 1280, 320, "", "", [
+    '<style>@import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&amp;'
+    'family=JetBrains+Mono&amp;display=block");</style>',
+    '<pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse">'
+    '<circle cx="11" cy="11" r="1" fill="#212731"/></pattern><rect width="100%" height="100%" fill="url(#grid)"/>',
+    styled(MONO, 0, text(32, 38, "~/core-bancario-dotnet", 14, "#7F848B")),
+    "".join(f'<circle cx="{x}" cy="30" r="6" fill="{c}"/>' for x, c in ((1202, DOT), (1222, DOT), (1242, ACCENT))),
+    styled(TITLE, -1, text(640, 141, "Core bancário em .NET", 72, "#F0F6FC", 700, "middle")),
+    styled(TITLE, 0, text(640, 192, "Ledger contábil, conciliação e relatório de crédito", 26, ACCENT, 500, "middle")),
+    styled(MONO, 0.4, text(640, 235, "C# · .NET 10 · SQL Server · RabbitMQ · React · Terraform · AWS", 17, GRAY,
+                           anchor="middle")),
+], NIGHT)
 
 # ---------- arquitetura ----------
 A, B, D = 70, 480, 920
