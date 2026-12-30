@@ -8,6 +8,7 @@ using CoreBanking.Api.ErrorHandling;
 using CoreBanking.Api.Json;
 using CoreBanking.Api.Reports;
 using CoreBanking.Credit.Infrastructure;
+using CoreBanking.Hosting;
 using CoreBanking.Hosting.Auth;
 using CoreBanking.Hosting.Caching;
 using CoreBanking.Hosting.Cors;
@@ -97,6 +98,7 @@ if (Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider")
 
 var app = builder.Build();
 
+app.UseConfiguredPathBase();
 app.UseRequestLog();
 app.UseExceptionHandler();
 
