@@ -138,12 +138,12 @@ static async Task<List<LedgerEntryDto>> FetchDayAsync(Uri api, ClientCredentials
     using var http = new HttpClient(
         new ClientCredentialsHandler(credentials, tokenClient, TimeProvider.System) { InnerHandler = new HttpClientHandler() })
     {
-        BaseAddress = api,
+        BaseAddress = api.AsBaseAddress(),
     };
     var all = new List<LedgerEntryDto>();
     for (var page = 1; ; page++)
     {
-        var url = $"/accounts/by-code/{SettlementAccount}/entries?date={date:yyyy-MM-dd}&page={page}&pageSize={PageSize}";
+        var url = $"accounts/by-code/{SettlementAccount}/entries?date={date:yyyy-MM-dd}&page={page}&pageSize={PageSize}";
         var batch = await http.GetFromJsonAsync<List<LedgerEntryDto>>(url, JsonSerializerOptions.Web) ?? [];
         all.AddRange(batch);
         if (batch.Count < PageSize)

@@ -14,7 +14,7 @@ public sealed class SeederApiClient(HttpClient http)
 {
     public async Task<CreatedCustomer> CreateCustomerAsync(string key, PlannedCustomer customer, CancellationToken ct)
     {
-        using var response = await PostAsync("/customers", key, new { customer.Name, customer.Document }, ct);
+        using var response = await PostAsync("customers", key, new { customer.Name, customer.Document }, ct);
         await EnsureStatusAsync(response, HttpStatusCode.Created, $"customer {customer.Number}", ct);
 
         return await ReadAsync<CreatedCustomer>(response, ct);
@@ -30,7 +30,7 @@ public sealed class SeederApiClient(HttpClient http)
             ExternalReference = key,
             Description = "Seed deposit",
         };
-        using var response = await PostAsync("/deposits", key, body, ct);
+        using var response = await PostAsync("deposits", key, body, ct);
         await EnsureStatusAsync(response, HttpStatusCode.Created, $"deposit {deposit.Number}", ct);
     }
 
@@ -38,7 +38,7 @@ public sealed class SeederApiClient(HttpClient http)
     public async Task<Guid> GrantLoanAsync(string key, Guid customerId, PlannedLoan loan, CancellationToken ct)
     {
         var body = new { CustomerId = customerId, loan.Principal, loan.GrantDate, loan.Installments };
-        using var response = await PostAsync("/loans", key, body, ct);
+        using var response = await PostAsync("loans", key, body, ct);
         await EnsureStatusAsync(response, HttpStatusCode.Created, $"loan {loan.Number}", ct);
 
         return (await ReadAsync<LoanId>(response, ct)).Id;
@@ -47,7 +47,7 @@ public sealed class SeederApiClient(HttpClient http)
     public async Task PayAsync(string key, Guid loanId, PlannedPayment payment, CancellationToken ct)
     {
         var body = new { Number = payment.InstallmentNumber, payment.Amount, payment.PaymentDate };
-        using var response = await PostAsync($"/loans/{loanId}/payments", key, body, ct);
+        using var response = await PostAsync($"loans/{loanId}/payments", key, body, ct);
         await EnsureStatusAsync(
             response, HttpStatusCode.OK, $"payment of installment {payment.InstallmentNumber} of loan {payment.LoanNumber}", ct);
     }
@@ -55,7 +55,7 @@ public sealed class SeederApiClient(HttpClient http)
     // A period closed earlier (by a previous run or by hand) counts as done.
     public async Task ClosePeriodAsync(string key, string period, CancellationToken ct)
     {
-        using var response = await PostAsync($"/periods/{period}/close", key, body: null, ct);
+        using var response = await PostAsync($"periods/{period}/close", key, body: null, ct);
         if (response.StatusCode == HttpStatusCode.UnprocessableEntity
             && await ReadCodeAsync(response, ct) == "period.already_closed")
         {
