@@ -160,7 +160,7 @@ data "aws_iam_policy_document" "deploy_network" {
 
   statement {
     sid       = "CreateTaggedDistribution"
-    actions   = ["cloudfront:CreateDistribution"]
+    actions   = ["cloudfront:CreateDistribution", "cloudfront:CreateFunction"]
     resources = ["*"]
 
     condition {
@@ -215,7 +215,6 @@ data "aws_iam_policy_document" "deploy_network" {
   statement {
     sid = "CloudFrontFunctions"
     actions = [
-      "cloudfront:CreateFunction",
       "cloudfront:DeleteFunction",
       "cloudfront:DescribeFunction",
       "cloudfront:PublishFunction",

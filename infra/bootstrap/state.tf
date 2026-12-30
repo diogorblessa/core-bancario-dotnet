@@ -19,6 +19,26 @@ resource "aws_s3_bucket_versioning" "state" {
   depends_on = [aws_budgets_budget.monthly]
 }
 
+# The state of the deploy has two passwords (see teardown-role.tf), so its old versions do not stay forever.
+resource "aws_s3_bucket_lifecycle_configuration" "state" {
+  bucket = aws_s3_bucket.state.id
+
+  rule {
+    id     = "expire-old-deploy-states"
+    status = "Enabled"
+
+    filter {
+      prefix = "aws/"
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = 7
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.state]
+}
+
 resource "aws_s3_bucket_server_side_encryption_configuration" "state" {
   bucket = aws_s3_bucket.state.id
 

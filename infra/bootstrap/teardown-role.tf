@@ -108,7 +108,8 @@ data "aws_iam_policy_document" "teardown" {
   }
 
   # Everything whose ARN carries the project's name. No permission to change an ECS service (they need force_delete) nor to
-  # read a secret (the destroy runs with -refresh=false).
+  # read a secret (the destroy runs with -refresh=false). The state, which it does read, has two passwords: the broker's
+  # and the header between CloudFront and the load balancer.
   statement {
     sid = "DeleteByName"
     actions = [
@@ -130,6 +131,7 @@ data "aws_iam_policy_document" "teardown" {
       "secretsmanager:DeleteSecret",
       "secretsmanager:DescribeSecret",
       "secretsmanager:GetResourcePolicy",
+      "secretsmanager:ListSecretVersionIds",
     ]
     resources = concat(
       ["arn:aws:cloudfront::${local.account_id}:function/${local.project}-*"],
