@@ -141,3 +141,11 @@ Uma tag de imagem (`2025-latest`, `10.0`) ou de Action (`@v4`) pode passar a apo
 - O projeto segue no .NET 10 LTS ([ADR 0004](adr/0004-dotnet-10-lts-como-plataforma.md)): as imagens `dotnet/*` e os pacotes `Microsoft.AspNetCore.*`, `Microsoft.Bcl.*`, `Microsoft.EntityFrameworkCore*`, `Microsoft.Extensions.*` e o `dotnet-ef` recebem só versões de correção e menores, nunca um major novo. Cada um desses conjuntos chega num PR só, porque as versões saem juntas.
 - No frontend, duas trocas também são manuais: um major do TypeScript, que depende do suporte do `typescript-eslint`, e a linha estável do nginx (hoje a 1.30), porque o Dependabot não a distingue da linha de desenvolvimento.
 - As fixtures de teste (Testcontainers) usam as mesmas imagens do compose. O Dependabot não lê C#, então quem aceita um PR que muda uma imagem do compose atualiza a fixture no mesmo PR. O script confere que cada imagem das fixtures, e a do `db/Dockerfile`, é igual à do compose.
+
+## Como o projeto é desenvolvido
+
+- Uma branch por tarefa e pull request com checklist de autorrevisão. A `main` é protegida e exige CI verde.
+- Commits no padrão Conventional Commits, em português.
+- TDD com xUnit v3 e, no frontend, Vitest.
+- O CI confere que imagens e Actions estão fixadas (`scripts/check-pinned.sh`) e roda `dotnet format --verify-no-changes`, build, testes, `docker compose build` e um teste de fumaça que sobe o compose, chama o `/health/ready` da API e do serviço de conciliação e confere que as duas recusam uma chamada sem token e aceitam um token real do Keycloak. Outros dois jobs cuidam do frontend: um roda lint, testes, conferência dos tipos gerados e build; o outro sobe o compose isolado e roda os testes de tela.
+- Código e identificadores em inglês; documentação em português.
