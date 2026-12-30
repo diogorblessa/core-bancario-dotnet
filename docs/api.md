@@ -35,29 +35,7 @@ O arquivo [`CoreBanking.Api.http`](../src/Hosts/CoreBanking.Api/CoreBanking.Api.
 
 Como uma escrita é processada:
 
-```mermaid
-sequenceDiagram
-    participant C as Cliente
-    participant F as IdempotencyFilter
-    participant R as IdempotentExecutor
-    participant H as Handler + domínio
-    participant DB as SQL Server (schema ledger)
-
-    C->>F: POST /deposits + Idempotency-Key
-    F->>F: valida a chave e calcula o hash da requisição
-    F->>R: segue (até 3 tentativas, escopo novo em cada uma)
-    R->>DB: BEGIN TRAN e trava a chave (sp_getapplock)
-    R->>DB: a chave já existe?
-    alt mesma chave e mesmo hash
-        DB-->>R: resposta gravada
-        R-->>C: replay (Idempotent-Replayed: true)
-    else chave nova
-        R->>H: executa a operação
-        H->>H: regras de negócio, lançamento com débitos = créditos
-        R->>DB: lançamento, partidas, saldo (rowversion), outbox e chave, no mesmo COMMIT
-        R-->>C: 201 + journalEntryId
-    end
-```
+![Fluxo de uma escrita: o filtro confere a chave, o executor trava e busca a chave no banco, o handler grava o lançamento, e tudo é confirmado numa transação só](architecture/fluxo-escrita.png)
 
 ## Erros e logs
 

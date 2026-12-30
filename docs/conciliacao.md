@@ -2,36 +2,7 @@
 
 O ledger publica cada lançamento no RabbitMQ, e o serviço de conciliação guarda os que passam pela conta de liquidação (`1.1.2`): depósitos, saques e os estornos deles. O banco envia o extrato de uma data em CSV, e o serviço casa cada linha com um lançamento pela referência externa e pelo valor.
 
-```mermaid
-flowchart LR
-    subgraph API["CoreBanking.Api :8080"]
-        H[Handlers do ledger]
-        RL[OutboxRelay]
-    end
-    DBL[(CoreBanking<br/>schema ledger)]
-    subgraph MQ["RabbitMQ :5672, painel :15672"]
-        X{{ledger.events<br/>exchange topic}}
-        Q[[reconciliation.journal-entries]]
-        QR[[reconciliation.journal-entries.retry<br/>TTL 5 s, sem consumidor]]
-        QD[[reconciliation.journal-entries.dlq]]
-    end
-    subgraph SVC["Reconciliation.Service :8082"]
-        CO[JournalEntryPostedConsumer]
-        EP[POST /statements<br/>GET /reconciliations]
-    end
-    DBR[(CoreBankingReconciliation)]
-
-    H -- lançamento e outbox<br/>no mesmo commit --> DBL
-    RL -- lê as pendentes --> DBL
-    RL -- publisher confirms --> X
-    X -- journal-entry.posted --> Q
-    Q --> CO
-    CO -- falha transitória --> QR
-    QR -- prazo vencido --> Q
-    CO -- venenosa, permanente<br/>ou 3ª falha --> QD
-    CO -- inbox e LedgerItem<br/>no mesmo commit, depois ack --> DBR
-    EP --> DBR
-```
+![Fluxo da conciliação: o ledger grava o lançamento e o outbox, o relay publica no RabbitMQ, o consumidor grava o item, e o extrato do banco é comparado com ele](architecture/fluxo-conciliacao.png)
 
 - **Do ledger ao broker:** o lançamento e a mensagem do outbox são gravados no mesmo commit. O `OutboxRelay` publica as pendentes a cada segundo e só marca cada uma depois da confirmação do broker. A entrega é pelo menos uma vez.
 - **Do broker à conciliação:** o consumidor grava o `MessageId` no inbox (`ProcessedMessages`) e o item do ledger no mesmo commit, e só então confirma a mensagem. Uma cópia repetida bate na chave primária do inbox e é descartada, então cada evento tem efeito uma vez só.

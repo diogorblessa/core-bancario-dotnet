@@ -1,5 +1,7 @@
 # Arquitetura
 
+![Mapa da arquitetura: Keycloak, frontend, API com os módulos Credit e Ledger, conciliação, worker do relatório, SQL Server, RabbitMQ e S3](architecture/arquitetura.png)
+
 - **Monolito modular:** cada módulo tem quatro projetos (`Domain`, `Application`, `Infrastructure`, `Contracts`) e um schema próprio no banco. Um módulo só enxerga o `Contracts` de outro. Ver [ADR 0001](adr/0001-monolito-modular-na-fase-1.md).
 - **Ledger:** cada operação gera uma transação contábil cujos débitos e créditos sempre fecham em zero. Tem idempotência por chave, concorrência otimista e outbox gravado na mesma transação.
 - **Conciliação:** um serviço próprio, com database própria ([ADR 0011](adr/0011-extracao-da-conciliacao-para-servico-proprio.md)). Consome os eventos do ledger via RabbitMQ, com retry e fila de mensagens mortas ([ADR 0010](adr/0010-mensageria-com-rabbitmq-client.md)), e concilia contra um extrato externo fictício. Ver [Conciliação](conciliacao.md).
@@ -79,6 +81,7 @@ infra/aws/                     Terraform de uma sessão na AWS, e os scripts que
 certs/                         CAs do Amazon RDS, incluídas nas imagens que acessam o banco
 docs/adr/                      decisões de arquitetura
 docs/auditoria/                auditorias técnicas
+docs/architecture/             mapas da documentação e o script que os desenha
 ```
 
 Arquivos de raiz que valem para toda a solution:
