@@ -100,7 +100,7 @@ Relatórios completos: [fase 1](docs/auditoria/2026-12-07-auditoria-fase-1.md), 
 
 O sistema foi para a AWS em 30/12/2026, numa sessão de poucas horas: criado, testado e apagado pelo GitHub Actions, com Terraform.
 
-![Mapa da sessão na AWS: CloudFront na frente, load balancer interno, ECS Fargate, RDS e Amazon MQ em sub-redes privadas](docs/architecture/aws.png)
+![Mapa da sessão na AWS: CloudFront na frente, load balancer interno, RDS e Amazon MQ em sub-redes privadas, e ECS Fargate em sub-redes públicas](docs/architecture/aws.png)
 
 - **Uma entrada só:** O banco e a mensageria ficam em sub-redes sem saída para a internet, e o load balancer não tem endereço público.
 - **Sem chave guardada:** O GitHub Actions entra na conta por OIDC, com aprovação manual. As senhas são geradas a cada sessão.
