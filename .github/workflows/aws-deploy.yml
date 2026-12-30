@@ -25,8 +25,33 @@ env:
   TF_VAR_image_tag: ${{ github.sha }}
 
 jobs:
-  deploy:
+  # Apart from the deploy because npm runs code of many packages, and there it would run next to the AWS credentials.
+  page:
     if: inputs.action == 'deploy'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: page
+          path: frontend/dist
+          if-no-files-found: error
+
+  deploy:
+    needs: page
     runs-on: ubuntu-latest
     timeout-minutes: 115
     # The role only trusts this environment, which waits for an approval.
@@ -144,18 +169,15 @@ jobs:
 
           bash infra/aws/run-task.sh regulatory-worker --reference-date 2026-10-31
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          node-version: 26
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          name: page
+          path: frontend/dist
 
       # The names in assets/ carry a hash of the content, so they never change. The rest is checked at each visit.
       - name: Publish the page
         working-directory: frontend
         run: |
-          npm ci
-          npm run build
           jq -n --arg url "$URL" '{
             authority: ($url + "/auth/realms/core-banking"),
             clientId: "core-banking-web",
@@ -167,13 +189,23 @@ jobs:
           invalidation=$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*" --query Invalidation.Id --output text)
           aws cloudfront wait invalidation-completed --distribution-id "$DISTRIBUTION_ID" --id "$invalidation"
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      # In this job because GitHub does not pass a masked password to another one. So npm gets neither the credentials,
+      # emptied here, nor the scripts of the packages.
       - name: Check the screens
         working-directory: frontend
         env:
+          AWS_ACCESS_KEY_ID: ""
+          AWS_SECRET_ACCESS_KEY: ""
+          AWS_SESSION_TOKEN: ""
           AWS_SMOKE_BASE_URL: ${{ env.URL }}
           ANA_LIMA_PASSWORD: ${{ steps.passwords.outputs.ana }}
           BRUNO_COSTA_PASSWORD: ${{ steps.passwords.outputs.bruno }}
         run: |
+          npm ci --ignore-scripts
           npx playwright install --with-deps chromium
           npm run aws-smoke
 
@@ -191,7 +223,7 @@ jobs:
   # Also after a deploy that failed halfway: what it created costs money too. The environment holds it for 240 minutes.
   teardown-safety:
     needs: deploy
-    if: ${{ !cancelled() && inputs.action == 'deploy' }}
+    if: ${{ !cancelled() && needs.deploy.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 115
     environment: aws-teardown
