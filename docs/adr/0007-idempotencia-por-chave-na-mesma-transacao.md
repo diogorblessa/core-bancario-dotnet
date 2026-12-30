@@ -24,14 +24,20 @@ Três situações precisam de resposta clara:
   1. trava a chave com `sp_getapplock` (vale até o commit ou o rollback). Cópias simultâneas esperam aqui, uma de cada vez;
   2. procura a chave. Se existe com o mesmo hash, devolve o status e o corpo gravados, com `Idempotent-Replayed: true`. Com outro hash, `422 idempotency.key_reuse_mismatch`;
   3. executa a operação, grava o registro com a resposta e faz o commit.
-- O `IdempotentExecutor` fica no módulo Ledger (`Ledger.Infrastructure`) e recebe a chave e o hash. O host HTTP só lê o header e escreve a resposta (`HandlerRunner`), e chamadas de outros módulos dentro do processo usam o mesmo caminho ([auditoria da fase 1](../auditoria/2026-12-07-auditoria-fase-1.md), DEBT-001). Nessas chamadas (`ILedgerPostingService`) não há corpo HTTP: o hash é o do pedido serializado, com os valores em 2 casas decimais, para que um reenvio com o valor relido do banco (`100.00` em vez de `100`) seja replay.
+- O `IdempotentExecutor` fica no módulo Ledger (`Ledger.Infrastructure`) e recebe a chave e o hash. O host HTTP só lê o header e escreve a resposta (`HandlerRunner`).
+- Chamadas de outros módulos dentro do processo usam o mesmo caminho, pelo `ILedgerPostingService` ([auditoria da fase 1](../auditoria/2026-12-07-auditoria-fase-1.md), DEBT-001). Nelas não há corpo HTTP: o hash é o do pedido serializado, com os valores em 2 casas decimais. Assim, um reenvio com o valor relido do banco (`100.00` em vez de `100`) é replay.
 - Só respostas 2xx são gravadas. Um pedido que falhou com 422 pode ser corrigido e reenviado com a mesma chave.
-- A chave diferencia maiúsculas de minúsculas. A coluna `Key` usa a collation binária `Latin1_General_100_BIN2`, a mesma regra de comparação da trava `sp_getapplock`. Com a collation padrão do banco, que ignora a caixa, `Key-A` encontraria o registro gravado para `key-a` e seria respondida como reenvio sem executar ([auditoria da fase 1](../auditoria/2026-12-07-auditoria-fase-1.md), BUG-004).
+- A chave diferencia maiúsculas de minúsculas. A coluna `Key` usa a collation binária `Latin1_General_100_BIN2`, a mesma regra de comparação da trava `sp_getapplock`.
+  - A collation padrão do banco ignora a caixa. Com ela, `Key-A` encontraria o registro gravado para `key-a` e seria respondida como reenvio, sem executar ([auditoria da fase 1](../auditoria/2026-12-07-auditoria-fase-1.md), BUG-004).
 - A chave é a chave primária da tabela `IdempotencyRecords`. Se, apesar da trava, um registro com a mesma chave for gravado antes, a violação da chave primária desfaz a transação inteira, lançamento incluído, e a próxima tentativa devolve a resposta gravada.
 
 ## Alternativas consideradas
 
-- **Redis como armazenamento das chaves:** é rápido e tem expiração automática (TTL). Mas o registro da chave ficaria fora da transação do lançamento. Se o lançamento for gravado e o processo cair antes de gravar a chave no Redis, o reenvio lança de novo. Se a chave for gravada antes e o lançamento falhar, o reenvio é bloqueado sem que nada tenha acontecido. Fechar essas janelas exige coordenar dois sistemas (estado "em andamento", expiração, reconciliação), e o banco já precisa ser consultado em toda escrita. Redis faz sentido como cache de leitura ou para limitar taxa de requisições, não como fonte da verdade de uma operação financeira.
+- **Redis como armazenamento das chaves:** é rápido e tem expiração automática (TTL). Mas o registro da chave ficaria fora da transação do lançamento, o que abre duas janelas:
+  - o lançamento é gravado e o processo cai antes de gravar a chave no Redis: o reenvio lança de novo;
+  - a chave é gravada antes e o lançamento falha: o reenvio é bloqueado sem que nada tenha acontecido.
+
+  Fechar essas janelas exige coordenar dois sistemas (estado "em andamento", expiração, reconciliação), e o banco já precisa ser consultado em toda escrita. Redis faz sentido como cache de leitura ou para limitar taxa de requisições, não como fonte da verdade de uma operação financeira.
 - **Sem trava, só a chave primária:** é suficiente para não lançar duas vezes. Mas a cópia que espera é afetada pelos efeitos da primeira antes de chegar à gravação da chave (cliente já cadastrado, conta já encerrada) e devolve 422 para uma operação que deu certo. A trava no início faz toda cópia receber a mesma resposta.
 - **Registro "em andamento" gravado antes da operação:** daria o mesmo efeito da trava, mas exige um estado intermediário no registro e um segundo `UPDATE` com a resposta. A trava por nome (`sp_getapplock`) não muda o modelo.
 - **Responder `409` para uma cópia que chega enquanto a primeira executa** (como sugere o rascunho do IETF): obriga o cliente a tentar de novo. Esperar e devolver a resposta é mais simples para quem chama, e as operações deste ledger duram milissegundos.
@@ -42,7 +48,7 @@ Três situações precisam de resposta clara:
 
 - Uma operação e o registro da sua chave são gravados juntos ou nenhum dos dois é. Não há janela em que o lançamento existe sem a chave, nem o contrário.
 - Cópias simultâneas recebem a mesma resposta e só uma executa. Os testes cobrem depósito, cadastro de cliente e encerramento de conta em paralelo.
-- A transação agora cobre a busca da chave, a operação e a gravação do registro, então os bloqueios duram mais do que um único `SaveChanges`. Deadlocks (erro 1205) ainda não são repetidos automaticamente e viram `500`. Os testes de concorrência da Tarefa 13 vão mostrar se isso precisa ser tratado.
+- A transação agora cobre a busca da chave, a operação e a gravação do registro, então os bloqueios duram mais do que um único `SaveChanges`. Deadlocks (erro 1205) não são repetidos automaticamente e viram `500`. Os testes de concorrência não mostraram nenhum ([ADR 0008](0008-concorrencia-otimista-nas-contas-e-bloqueio-no-calendario.md)).
 - A trava depende do SQL Server (`sp_getapplock`). Trocar de banco exigiria outro mecanismo, por exemplo `pg_advisory_xact_lock` no PostgreSQL.
 - Um registro de chave HTTP só vale enquanto está dentro da retenção (seção abaixo). Depois disso, a mesma chave executa a operação de novo.
 - A chave é global, não por cliente. *Atualizado em 2026-12-24, na fase 4:* a API agora exige login ([ADR 0013](0013-login-com-keycloak-e-oidc.md)), e só um cliente de máquina grava lançamentos. Quando houver um segundo, a chave deve ser combinada com o cliente autenticado (`azp`).
@@ -69,7 +75,10 @@ Três situações precisam de resposta clara:
 - **Por que não expiram:** um módulo pode reenviar um lançamento cuja resposta se perdeu depois de dias parado. Se o registro já tivesse sido apagado, o reenvio lançaria de novo. O `IdempotencyCleanup` ignora as chaves com o prefixo.
 - **Por que o prefixo:** as chaves HTTP e as dos módulos ficam na mesma tabela. Sem separação, um cliente HTTP que usasse antes a chave de um pagamento faria o ledger recusar esse pagamento com `idempotency.key_reuse_mismatch`. O `IdempotencyFilter` recusa o prefixo (`400 idempotency.invalid_key`).
 - **Custo:** um registro permanente por lançamento de módulo, e 7 dos 100 caracteres da chave. A limpeza também relê, a cada rodada, os registros de módulo com mais de 7 dias. Se esse volume pesar, um índice filtrado resolve.
-- **Alternativas:** desistir do reenvio antes de 7 dias criaria um estado de ajuste manual. Procurar o lançamento pela referência externa antes de reenviar seria um segundo mecanismo, sem a garantia da trava e da chave primária. Uma coluna de origem na chave primária teria o mesmo efeito do prefixo, com uma migration a mais.
+- **Alternativas:**
+  - desistir do reenvio antes de 7 dias criaria um estado de ajuste manual;
+  - procurar o lançamento pela referência externa antes de reenviar seria um segundo mecanismo, sem a garantia da trava e da chave primária;
+  - uma coluna de origem na chave primária teria o mesmo efeito do prefixo, com uma migration a mais.
 
 ## Exceção: upload do extrato
 
