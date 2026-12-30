@@ -565,7 +565,7 @@ As permissões das duas se limitam aos recursos com o prefixo `core-bancario` ou
    rm terraform.tfstate*
    ```
 
-4. No GitHub, crie os environments `aws` (com aprovação obrigatória, para as branches `main` e `ci/aws-*`) e `aws-teardown` (com espera de 240 minutos, só para a `main`, que recebe código apenas por PR) e grave os segredos com as saídas do Terraform: `TF_STATE_BUCKET` (`state_bucket`) nos dois, `AWS_DEPLOY_ROLE_ARN` (`deploy_role_arn`) e `AWS_DEPLOY_ROLE_ID` (`deploy_role_id`) no `aws` e `AWS_TEARDOWN_ROLE_ARN` (`teardown_role_arn`) e `AWS_TEARDOWN_ROLE_ID` (`teardown_role_id`) no `aws-teardown`. No repositório, fora dos environments, grave `SCREENS_KEY` com um valor aleatório (`openssl rand -hex 32`): ele cifra a senha de demonstração que passa do deploy para o teste das telas.
+4. No GitHub, crie os environments `aws` (com aprovação obrigatória) e `aws-teardown` (com espera de 240 minutos), os dois só para a `main`, que recebe código apenas por PR, e grave os segredos com as saídas do Terraform: `TF_STATE_BUCKET` (`state_bucket`) nos dois, `AWS_DEPLOY_ROLE_ARN` (`deploy_role_arn`) e `AWS_DEPLOY_ROLE_ID` (`deploy_role_id`) no `aws` e `AWS_TEARDOWN_ROLE_ARN` (`teardown_role_arn`) e `AWS_TEARDOWN_ROLE_ID` (`teardown_role_id`) no `aws-teardown`. No repositório, fora dos environments, grave `SCREENS_KEY` com um valor aleatório (`openssl rand -hex 32`): ele cifra a senha de demonstração que passa do deploy para o teste das telas.
 
 5. Em outro repositório, troque o `github_subject` do [`github-oidc.tf`](infra/bootstrap/github-oidc.tf) antes de aplicar. O valor vem de `gh api repos/<dono>/<repositório>/actions/oidc/customization/sub`.
 
@@ -608,7 +608,7 @@ O Terraform de [`infra/aws`](infra/aws) cria o sistema inteiro para uma sessão 
 | Senhas | Secrets Manager, geradas a cada sessão |
 
 1. **`deploy`** espera uma aprovação, constrói as imagens, cria a infraestrutura, prepara os bancos, carrega os mesmos dados do ensaio, publica a página e abre as quatro telas com o `aws-smoke`. As imagens das telas ficam como artefato do run.
-2. **`teardown-safety`** roda sozinho quatro horas depois, mesmo que o `deploy` tenha falhado, e apaga tudo. Só vale para runs da `main`.
+2. **`teardown-safety`** roda sozinho quatro horas depois, mesmo que o `deploy` tenha falhado, e apaga tudo.
 3. **`destroy`** faz o mesmo antes disso. Os dois usam o [`destroy.sh`](infra/aws/destroy.sh), que no fim consulta cada serviço e falha se sobrar algo que gera custo.
 
 Antes de um segundo `deploy`, cancele o run do primeiro, senão a salvaguarda dele apaga a sessão nova. Um run cancelado perde a salvaguarda: se ele já tinha criado algo, dispare o `destroy`.
