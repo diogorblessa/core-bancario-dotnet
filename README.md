@@ -113,7 +113,7 @@ O sistema foi para a AWS em 30/12/2026, numa sessão de poucas horas: criado, te
 
 **O que só a conta real mostrou:** duas permissões que faltavam, apesar do ensaio e da simulação. Uma impedia criar o load balancer. A outra impedia apagar o broker, e a salvaguarda tinha a mesma falha, então ele continuaria ligado e gerando custo. As duas foram corrigidas, e a salvaguarda terminou de apagar tudo.
 
-Como preparar uma conta e repetir a sessão: [AWS](docs/aws/README.md).
+Por que uma sessão curta, e os limites aceitos: [ADR 0014](docs/adr/0014-deploy-curto-na-aws.md). Como preparar uma conta e repetir: [AWS](docs/aws/README.md).
 
 ## Fases
 
@@ -123,7 +123,7 @@ Como preparar uma conta e repetir a sessão: [AWS](docs/aws/README.md).
 | 1 | Ledger: partidas dobradas, idempotência, concorrência, períodos contábeis, outbox | ✅ Concluída |
 | 2 | Conciliação: RabbitMQ, outbox relay, retry, dead-letter, extração para serviço próprio | ✅ Concluída |
 | 3 | Crédito e relatório regulatório: Worker Service, validação, XML, upload para S3 | ✅ Concluída |
-| 4 | Login, frontend e AWS: Keycloak (OIDC), OpenAPI, telas de back office em React + TypeScript e deploy curto na AWS | 🚧 Falta registrar o custo real |
+| 4 | Login, frontend e AWS: Keycloak (OIDC), OpenAPI, telas de back office em React + TypeScript e deploy curto na AWS | ✅ Concluída |
 | 5 | Observabilidade: OpenTelemetry, com tracing entre a API, o relay e a conciliação | Próxima |
 
 ## Como o projeto é desenvolvido
@@ -147,6 +147,7 @@ Como preparar uma conta e repetir a sessão: [AWS](docs/aws/README.md).
 | [0011](docs/adr/0011-extracao-da-conciliacao-para-servico-proprio.md) | Extração da conciliação para um serviço próprio |
 | [0012](docs/adr/0012-integracao-credit-ledger-por-idempotencia.md) | Integração do Credit com o Ledger por chave de idempotência, sem transação compartilhada |
 | [0013](docs/adr/0013-login-com-keycloak-e-oidc.md) | Login com Keycloak e OIDC, papéis nas duas APIs e token só em memória no navegador |
+| [0014](docs/adr/0014-deploy-curto-na-aws.md) | Deploy curto na AWS, com serviços gerenciados, criado e apagado pelo GitHub Actions |
 
 ## O que ficou de fora
 
