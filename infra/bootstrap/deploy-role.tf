@@ -41,6 +41,8 @@ data "aws_iam_policy_document" "deploy_network" {
       "cloudfront:List*",
       "ec2:Describe*",
       "ec2:GetManagedPrefixListEntries",
+      # The load balancer service may check it when creating one: Terraform itself never calls it.
+      "ec2:GetSecurityGroupsForVpc",
       "elasticloadbalancing:Describe*",
     ]
     resources = ["*"]
