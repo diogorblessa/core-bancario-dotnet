@@ -108,7 +108,7 @@ aws mq list-brokers --query 'BrokerSummaries[].[BrokerName,BrokerId]' --output t
 aws mq delete-broker --broker-id <BrokerId>
 ```
 
-Pelos preços de tabela, a sessão custa cerca de US$ 0,30 por hora. O broker é quase metade disso.
+Pelos preços de tabela, a sessão custa cerca de US$ 0,30 por hora. O broker é quase metade disso. O motivo de ser uma sessão curta está no [ADR 0014](../adr/0014-deploy-curto-na-aws.md).
 
 **Segurança**
 - As senhas vão direto para o Secrets Manager, sem passar pelo estado nem pelo plano do Terraform. A exceção é a do broker, que o provider não aceita de outra forma. Ela muda a cada sessão, e as versões antigas do estado expiram em 7 dias.
