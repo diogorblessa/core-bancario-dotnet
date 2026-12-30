@@ -2,7 +2,9 @@
 
 [![CI](https://github.com/diogorblessa/core-bancario-dotnet/actions/workflows/ci.yml/badge.svg)](https://github.com/diogorblessa/core-bancario-dotnet/actions/workflows/ci.yml)
 
-Um mini core bancário: registra depósitos, saques, transferências e empréstimos com contabilidade de partidas dobradas, compara os lançamentos com o extrato do banco e gera um relatório de crédito no estilo do que um banco envia ao regulador. É um projeto de portfólio, com backend em .NET, telas em React e deploy na AWS.
+Um mini core bancário. Ele registra depósitos, saques, transferências e empréstimos com contabilidade de partidas dobradas e compara os lançamentos com o extrato do banco. Também gera um relatório de crédito, no estilo do que um banco envia ao regulador.
+
+É um projeto de portfólio, com backend em .NET, telas em React e deploy na AWS.
 
 **Explicação em vídeo (8 min):** o caminho de um depósito pelo sistema, da contabilidade à AWS. O player começa sem som.
 
@@ -27,7 +29,7 @@ https://github.com/user-attachments/assets/9ea3aac0-236c-4dee-a6e6-1fc40d163caf
 
 - **Contabilidade (ledger):** Cada operação vira um lançamento em que a soma dos débitos é igual à dos créditos. Um lançamento gravado não muda: uma correção é um estorno. Um mês fechado não aceita mais lançamentos.
 - **Conciliação:** Compara os lançamentos com o extrato do banco e separa o que bate, o que tem valor diferente e o que falta de um lado ou do outro.
-- **Crédito e relatório:** Concede empréstimos, recebe parcelas e, com o mês fechado, gera um XML com a posição de cada cliente. Se a carteira não fecha com a contabilidade, o arquivo não sai.
+- **Crédito e relatório:** Concede empréstimos, recebe parcelas e, com o mês fechado, gera um XML com a posição de cada cliente. Se a carteira não fecha com o ledger, o arquivo não sai.
 - **Telas de back office:** O analista consulta. O supervisor também fecha períodos e baixa relatórios.
 
 <table>
@@ -45,7 +47,11 @@ https://github.com/user-attachments/assets/9ea3aac0-236c-4dee-a6e6-1fc40d163caf
 
 ![Mapa da arquitetura: Keycloak, frontend, API com os módulos Credit e Ledger, conciliação, worker do relatório, SQL Server, RabbitMQ e S3](docs/architecture/arquitetura.png)
 
-O ledger e o crédito são módulos de um **monolito modular**: cada um tem o próprio schema e só enxerga o contrato público do outro, e um teste de arquitetura falha se alguém furar essa regra ([ADR 0001](docs/adr/0001-monolito-modular-na-fase-1.md)). A conciliação nasceu como módulo e depois virou um serviço com banco próprio, sem mudar o código do módulo ([ADR 0011](docs/adr/0011-extracao-da-conciliacao-para-servico-proprio.md)). O worker do relatório é um terceiro processo, que só fala HTTP com a API.
+O ledger e o crédito são módulos de um **monolito modular**. Cada um tem o próprio schema e só enxerga o contrato público do outro. Um teste de arquitetura falha se alguém furar essa regra ([ADR 0001](docs/adr/0001-monolito-modular-na-fase-1.md)).
+
+A conciliação nasceu como módulo e depois virou um serviço com banco próprio, sem mudar o código do módulo ([ADR 0011](docs/adr/0011-extracao-da-conciliacao-para-servico-proprio.md)).
+
+O worker do relatório é um terceiro processo, que só fala HTTP com a API.
 
 Mais detalhes em [Arquitetura](docs/arquitetura.md).
 
@@ -53,7 +59,9 @@ Mais detalhes em [Arquitetura](docs/arquitetura.md).
 
 ### Um depósito enviado duas vezes não pode contar em dobro
 
-Se a rede cai antes da resposta, o cliente tenta de novo. Por isso toda escrita do ledger exige uma chave de idempotência, gravada **na mesma transação** do lançamento. A repetição recebe a resposta já gravada, e a mesma chave com outro conteúdo é recusada. Um teste envia 10 pedidos iguais ao mesmo tempo e confere que só um lançamento foi feito. [ADR 0007](docs/adr/0007-idempotencia-por-chave-na-mesma-transacao.md)
+Se a rede cai antes da resposta, o cliente tenta de novo. Por isso toda escrita do ledger exige uma chave de idempotência, gravada **na mesma transação** do lançamento. A repetição recebe a resposta já gravada, e a mesma chave com outro conteúdo é recusada.
+
+Um teste envia 10 pedidos iguais ao mesmo tempo e confere que só um lançamento foi feito. [ADR 0007](docs/adr/0007-idempotencia-por-chave-na-mesma-transacao.md)
 
 ### Duas operações na mesma conta ao mesmo tempo
 
@@ -63,11 +71,13 @@ O saldo tem controle de versão (`rowversion`). Se outra operação gravou antes
 
 ### Avisar a conciliação sem perder nem repetir eventos
 
-Gravar no banco e publicar na fila são duas operações, e uma pode falhar sem a outra. O evento é gravado no banco junto com o lançamento (**outbox**), e um serviço em segundo plano o publica depois, até o RabbitMQ confirmar. Do outro lado, a conciliação registra cada mensagem recebida (**inbox**) e descarta as cópias. Uma falha temporária volta em 5 segundos. O que não tem conserto vai para uma fila separada (DLQ), à espera de uma pessoa. [ADR 0010](docs/adr/0010-mensageria-com-rabbitmq-client.md)
+Gravar no banco e publicar na fila são duas operações, e uma pode falhar sem a outra. Por isso o evento é gravado no banco junto com o lançamento, numa tabela chamada **outbox**. Um serviço em segundo plano o publica depois, até o RabbitMQ confirmar.
+
+Do outro lado, a conciliação registra cada mensagem recebida em outra tabela, o **inbox**, e descarta as cópias. Uma falha temporária volta em 5 segundos. O que não tem conserto vai para uma fila separada (DLQ), à espera de uma pessoa. [ADR 0010](docs/adr/0010-mensageria-com-rabbitmq-client.md)
 
 ![Fluxo da conciliação: o ledger grava o lançamento e o outbox, o relay publica no RabbitMQ, o consumidor grava o item, e o extrato do banco é comparado com ele](docs/architecture/fluxo-conciliacao.png)
 
-### Conceder um empréstimo quando a contabilidade não responde
+### Conceder um empréstimo quando o ledger não responde
 
 O contrato e o lançamento são gravados por módulos diferentes, sem transação em comum. O contrato nasce **pendente** e só fica ativo quando o ledger confirma. Se a resposta se perde, um serviço em segundo plano reenvia o pedido com a mesma chave, e o ledger devolve o lançamento que já existe. [ADR 0012](docs/adr/0012-integracao-credit-ledger-por-idempotencia.md)
 
@@ -98,20 +108,20 @@ Relatórios completos: [fase 1](docs/auditoria/2026-12-07-auditoria-fase-1.md), 
 
 ## Na AWS
 
-O sistema foi para a AWS em 30/12/2026, numa sessão de poucas horas: criado, testado e apagado pelo GitHub Actions, com Terraform.
+O sistema foi para a AWS em 30/12/2026, numa sessão de poucas horas. O GitHub Actions criou, testou e apagou tudo, com Terraform.
 
 ![Mapa da sessão na AWS: CloudFront na frente, load balancer interno, RDS e Amazon MQ em sub-redes privadas, e ECS Fargate em sub-redes públicas](docs/architecture/aws.png)
 
 - **Uma entrada só:** O banco e a mensageria ficam em sub-redes sem saída para a internet, e o load balancer não tem endereço público.
 - **Sem chave guardada:** O GitHub Actions entra na conta por OIDC, com aprovação manual. As senhas são geradas a cada sessão.
 - **Custo sob controle:** O orçamento com alertas foi o primeiro recurso criado. Uma salvaguarda apaga tudo sozinha depois de 4 horas, e um script confere cada serviço no fim. Estimativa pelos preços de tabela: US$ 0,30 por hora.
-- **Ensaio antes:** O mesmo desenho roda na máquina local, com as mesmas versões do banco e do broker.
+- **Ensaio antes:** O mesmo desenho roda na máquina local, com as mesmas versões do SQL Server e do RabbitMQ.
 
 ![Console da AWS: a VPC do projeto, com duas sub-redes públicas e duas privadas, e nenhuma rota das privadas para a internet](docs/aws/vpc.png)
 
 *O console da AWS durante a sessão: duas sub-redes públicas, duas privadas e nenhuma rota das privadas para a internet.*
 
-**O que só a conta real mostrou:** duas permissões que faltavam, apesar do ensaio e da simulação. Uma impedia criar o load balancer. A outra impedia apagar o broker, e a salvaguarda tinha a mesma falha, então ele continuaria ligado e gerando custo. As duas foram corrigidas, e a salvaguarda terminou de apagar tudo.
+**O que só a conta real mostrou:** duas permissões que faltavam, apesar do ensaio e da simulação. Uma impedia criar o load balancer. A outra impedia apagar o Amazon MQ. A salvaguarda tinha a mesma falha, então ele continuaria ligado e gerando custo. As duas foram corrigidas, e a salvaguarda terminou de apagar tudo.
 
 Por que uma sessão curta, e os limites aceitos: [ADR 0014](docs/adr/0014-deploy-curto-na-aws.md). Como preparar uma conta e repetir: [AWS](docs/aws/README.md).
 
@@ -121,7 +131,7 @@ Por que uma sessão curta, e os limites aceitos: [ADR 0014](docs/adr/0014-deploy
 |---|---|---|
 | 0 | Estrutura do repositório, CI, compose, ADRs iniciais | ✅ Concluída |
 | 1 | Ledger: partidas dobradas, idempotência, concorrência, períodos contábeis, outbox | ✅ Concluída |
-| 2 | Conciliação: RabbitMQ, outbox relay, retry, dead-letter, extração para serviço próprio | ✅ Concluída |
+| 2 | Conciliação: RabbitMQ, outbox relay, retry, DLQ, extração para serviço próprio | ✅ Concluída |
 | 3 | Crédito e relatório regulatório: Worker Service, validação, XML, upload para S3 | ✅ Concluída |
 | 4 | Login, frontend e AWS: Keycloak (OIDC), OpenAPI, telas de back office em React + TypeScript e deploy curto na AWS | ✅ Concluída |
 | 5 | Observabilidade: OpenTelemetry, com tracing entre a API, o relay e a conciliação | Próxima |

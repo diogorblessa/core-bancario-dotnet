@@ -1,20 +1,31 @@
 # Ambiente local
 
-**Pré-requisitos:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) e, para desenvolver, o [SDK do .NET 10](https://dotnet.microsoft.com/download) e o [Node.js 26](https://nodejs.org/) (só para o frontend).
+O sistema inteiro roda em containers, sem conta em nuvem.
+
+**Para rodar:** [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+
+**Para desenvolver:** também o [SDK do .NET 10](https://dotnet.microsoft.com/download) e, só para o frontend, o [Node.js 26](https://nodejs.org/).
 
 ```bash
 docker compose up
 ```
 
-- O frontend fica em `http://localhost:3000` e pede login. Ver [Frontend](arquitetura.md#frontend).
-- A API sobe em `http://localhost:8080`. Health check em `http://localhost:8080/health`.
-- O serviço de conciliação sobe em `http://localhost:8082`, com database própria ([ADR 0011](adr/0011-extracao-da-conciliacao-para-servico-proprio.md)). Health check em `http://localhost:8082/health`.
-- O SQL Server fica em `localhost:1433`. O `sa` fica com o serviço `db-init`, que roda a cada subida e cria as databases e os logins, e com o healthcheck do próprio SQL Server. Cada serviço conecta com o próprio login (ver [Logins do banco](#logins-do-banco)). As senhas padrão de desenvolvimento estão em [`.env.example`](../.env.example). Para trocar, copie o arquivo para `.env`.
-- O Keycloak, que emite os tokens de login, fica em `http://localhost:8180`. Ver [Login local](#login-local).
-- O RabbitMQ fica em `localhost:5672`, e o painel de gestão em `http://localhost:15672`. Usuário e senha padrão também estão no [`.env.example`](../.env.example).
-- O Floci, emulador do S3, fica em `http://localhost:4566`, com o bucket `regulatory-reports` já criado. Ele aceita qualquer credencial não vazia, por exemplo `test`/`test`.
-- O worker do relatório regulatório roda agendado, sem porta. Ver [Relatório regulatório](relatorio-regulatorio.md).
-- Todas as portas ficam só no `127.0.0.1`, porque as senhas padrão são públicas: outra máquina da rede não alcança o banco nem o broker.
+## Endereços
+
+| Serviço | Endereço | Observação |
+|---|---|---|
+| Frontend | `http://localhost:3000` | Pede login. Ver [Frontend](arquitetura.md#frontend) |
+| API do ledger e do crédito | `http://localhost:8080` | Health check em `http://localhost:8080/health` |
+| Serviço de conciliação | `http://localhost:8082` | Health check em `http://localhost:8082/health`. Tem database própria ([ADR 0011](adr/0011-extracao-da-conciliacao-para-servico-proprio.md)) |
+| Keycloak | `http://localhost:8180` | Emite os tokens de login. Ver [Login local](#login-local) |
+| SQL Server | `localhost:1433` | Cada serviço tem o próprio login. Ver [Logins do banco](#logins-do-banco) |
+| RabbitMQ | `localhost:5672` | Painel de gestão em `http://localhost:15672` |
+| Floci, o emulador do S3 | `http://localhost:4566` | O bucket `regulatory-reports` já vem criado. Aceita qualquer credencial não vazia, por exemplo `test`/`test` |
+| Worker do relatório regulatório | Sem porta | Roda agendado. Ver [Relatório regulatório](relatorio-regulatorio.md) |
+
+As senhas padrão de desenvolvimento estão em [`.env.example`](../.env.example). Para trocar, copie o arquivo para `.env`.
+
+Essas senhas são públicas. Por isso todas as portas ficam só no `127.0.0.1`, e outra máquina da rede não alcança o banco nem o RabbitMQ.
 
 ## Logins do banco
 
@@ -28,18 +39,36 @@ Cada database do sistema tem dois logins: o do migrator, que altera o schema, e 
 | `reconciliation_service` | `CoreBankingReconciliation` | Lê e grava no schema `reconciliation` |
 | `keycloak` | `keycloak` | `db_owner` da database, sem acesso às outras duas |
 
-- As permissões ficam em papéis de banco (`ledger_writer`, `credit_writer` e `reconciliation_writer`), e o `GRANT` e o `DENY` de cada papel vêm das migrations. O `db-init` ([`db/init/init.sql`](../db/init/init.sql)) cria as databases, os logins, os usuários e os papéis que faltarem, e coloca cada usuário no seu papel. Assim as mesmas migrations valem em outro ambiente, com outros logins e senhas.
-- No ledger, o `DENY UPDATE, DELETE` em `JournalEntries` e `Postings` vence a permissão do schema. Um lançamento gravado não muda: uma correção é um estorno. A API também só tem `DELETE` numa tabela dos schemas `ledger` e `credit`, a das chaves de idempotência, para apagar as vencidas.
-- Nos três schemas, o login da aplicação também não grava no `__EFMigrationsHistory`, onde o migrator registra as migrations que já aplicou: apagar uma linha quebraria o próximo deploy, e inserir uma faria o migrator pular uma migration.
+O `sa`, administrador do SQL Server, só é usado pelo healthcheck do banco e pelo `db-init`. Nenhum outro serviço conecta com ele.
+
+### Quem cria o quê
+
+O serviço `db-init` roda a cada subida, com o script [`db/init/init.sql`](../db/init/init.sql). Ele cria as databases, os logins, os usuários e os papéis que faltarem, e coloca cada usuário no seu papel.
+
+As permissões ficam nos papéis: `ledger_writer`, `credit_writer` e `reconciliation_writer`. O `GRANT` e o `DENY` de cada um vêm das migrations. Assim, as mesmas migrations valem em outro ambiente, com outros logins e senhas.
+
+### O que a aplicação não pode fazer
+
+- **Alterar ou apagar um lançamento.** No ledger, o `DENY UPDATE, DELETE` em `JournalEntries` e `Postings` vence a permissão do schema. Uma correção é um estorno.
+- **Apagar outros dados.** Nos schemas `ledger` e `credit`, a API só tem `DELETE` na tabela das chaves de idempotência, para apagar as vencidas.
+- **Mexer no histórico de migrations.** Nos três schemas, o login da aplicação não grava no `__EFMigrationsHistory`. Apagar uma linha dali quebraria o próximo deploy, e inserir uma faria o migrator pular uma migration.
 
 ## Login local
 
-O [Keycloak](https://www.keycloak.org/) é o servidor de identidade (OpenID Connect). O compose sobe com o realm `core-banking` pronto, a partir de [`keycloak/core-banking-realm.json`](../keycloak/core-banking-realm.json). As duas APIs só respondem a quem manda um access token dele, e decidem pelo papel que vem no token ([ADR 0013](adr/0013-login-com-keycloak-e-oidc.md)).
+O [Keycloak](https://www.keycloak.org/) é o servidor de identidade (OpenID Connect). O compose sobe com o realm `core-banking` pronto, a partir de [`keycloak/core-banking-realm.json`](../keycloak/core-banking-realm.json). Um realm é o conjunto de usuários, clientes e papéis de um sistema.
+
+As duas APIs só respondem a quem manda um access token do Keycloak, e decidem pelo papel que vem no token ([ADR 0013](adr/0013-login-com-keycloak-e-oidc.md)).
+
+**Os usuários, as senhas e os segredos são fictícios e públicos.** Só valem neste compose. Todos estão no [`.env.example`](../.env.example), inclusive o do console de administração (`http://localhost:8180/admin`, usuário `admin`).
+
+### Pessoas
 
 | Usuário | Senha | Papel |
 |---|---|---|
 | `ana.lima` | `Ana_Dev_2026` | `analyst`: lê |
 | `bruno.costa` | `Bruno_Dev_2026` | `supervisor`: lê, fecha períodos e baixa relatórios |
+
+### Máquinas e aplicações
 
 | Cliente | Tipo | Papéis possíveis no token | Audiências |
 |---|---|---|---|
@@ -47,7 +76,7 @@ O [Keycloak](https://www.keycloak.org/) é o servidor de identidade (OpenID Conn
 | `core-banking-operations` | Máquina, client credentials | `operator`, `supervisor` | `core-banking-api`, `reconciliation-service` |
 | `regulatory-reporting-worker` | Máquina, client credentials | `reporting` | `core-banking-api` |
 
-O que cada papel pode:
+### O que cada papel pode
 
 | Rota | `analyst` | `supervisor` | `operator` | `reporting` |
 |---|---|---|---|---|
@@ -57,14 +86,21 @@ O que cada papel pode:
 | `GET /reports/{yyyy-MM}/{arquivo}` (arquivo com o CPF completo) | não | sim | não | não |
 | Demais escritas do ledger e do crédito, e `POST /statements` | não | não | sim | não |
 
-- Só `/health`, `/health/ready` e a [documentação da API](api.md#documentação-da-api) respondem sem token. Uma rota nova já nasce fechada: sem política declarada, ela ainda exige um dos quatro papéis.
-- **As senhas e os segredos são fictícios e públicos.** Só valem neste compose, com as portas no `127.0.0.1`. Todos estão no [`.env.example`](../.env.example), inclusive o do console de administração (`http://localhost:8180/admin`, usuário `admin`).
-- **O realm só é importado quando ainda não existe.** Uma mudança no arquivo do realm, nos segredos ou nas senhas pede `docker compose down -v`, que apaga também os dados do ledger e da conciliação.
+Só `/health`, `/health/ready` e a [documentação da API](api.md#documentação-da-api) respondem sem token. Uma rota nova já nasce fechada: sem política declarada, ela ainda exige um dos quatro papéis.
+
+### Regras do login
+
 - O access token vale 5 minutos, e a sessão ociosa, 30. Os papéis vêm no claim `roles`.
 - Cinco senhas erradas seguidas bloqueiam o usuário por 1 minuto. A espera cresce se os erros continuarem, até 15 minutos.
-- O emissor (`iss`) é sempre `http://localhost:8180/realms/core-banking`, inclusive para os containers, que pedem o token em `http://keycloak:8080`. O CI pede um token pelos dois endereços e confere `iss`, `aud`, `azp` e `roles`.
+- O emissor (`iss`) é sempre `http://localhost:8180/realms/core-banking`. Isso vale também para os containers, que pedem o token em `http://keycloak:8080`. O CI pede um token pelos dois endereços e confere `iss`, `aud`, `azp` e `roles`.
 
-Para chamar a API como máquina, peça um token e mande-o no header `Authorization`. No bash:
+### Mudar o realm, os segredos ou as senhas
+
+O realm só é importado quando ainda não existe. Uma mudança no arquivo dele, nos segredos ou nas senhas pede `docker compose down -v`. **O comando também apaga os dados do ledger e da conciliação.**
+
+### Chamar a API
+
+Como máquina, peça um token e mande-o no header `Authorization`. No bash:
 
 ```bash
 curl -d grant_type=client_credentials -d client_id=core-banking-operations -d client_secret=operations-dev-secret-2026 http://localhost:8180/realms/core-banking/protocol/openid-connect/token
@@ -80,7 +116,7 @@ $token = (Invoke-RestMethod -Method Post -Body $body http://localhost:8180/realm
 Invoke-RestMethod -Headers @{ Authorization = "Bearer $token" } http://localhost:8080/periods/2026-01
 ```
 
-Para chamar como pessoa, use o botão *Authorize* do [Swagger UI](api.md#documentação-da-api) e entre com um dos dois usuários.
+Como pessoa, use o botão *Authorize* do [Swagger UI](api.md#documentação-da-api) e entre com um dos dois usuários.
 
 ## Testes
 
@@ -88,9 +124,14 @@ Para chamar como pessoa, use o botão *Authorize* do [Swagger UI](api.md#documen
 dotnet test
 ```
 
-Os testes de domínio e da Application rodam em memória, sem Docker (a Application usa fakes escritos à mão no lugar do banco). Os testes de integração sobem containers reais (SQL Server, RabbitMQ e Floci) com Testcontainers, então o Docker precisa estar rodando. Eles rodam o mesmo `init.sql` do compose, aplicam as migrations com o login do migrator e sobem a API com o login dela, então uma permissão faltando quebra a suíte. Nenhum teste precisa do Keycloak: eles assinam os próprios tokens, com uma chave criada no processo.
+- **Domínio e Application:** rodam em memória, sem Docker. Os da Application usam fakes escritos à mão no lugar do banco.
+- **Integração:** sobem containers reais (SQL Server, RabbitMQ e Floci) com Testcontainers, então o Docker precisa estar rodando.
 
-Cobertura de código:
+Os testes de integração rodam o mesmo `init.sql` do compose, aplicam as migrations com o login do migrator e sobem a API com o dela. Assim, uma permissão que falta quebra a suíte.
+
+Nenhum teste precisa do Keycloak: eles assinam os próprios tokens, com uma chave criada no processo.
+
+### Cobertura de código
 
 ```bash
 dotnet test --coverage --coverage-output-format cobertura
@@ -98,11 +139,15 @@ dotnet test --coverage --coverage-output-format cobertura
 
 Cada projeto de teste grava um arquivo `.cobertura.xml` em `TestResults/`. Os testes usam o Microsoft.Testing.Platform (ver `global.json`), então a opção `--collect:"XPlat Code Coverage"` do VSTest não funciona aqui.
 
-> **Windows 11:** se o `dotnet test` falhar com "Uma política de Controle de Aplicativo bloqueou este arquivo", é o **Controle inteligente de aplicativos** (Smart App Control) bloqueando os executáveis de teste, que não têm assinatura digital. Em máquina de desenvolvimento, desative-o em *Segurança do Windows → Controle de aplicativos e do navegador*. Dependendo da versão do Windows, religá-lo exige reinstalar o sistema.
+### Testes bloqueados no Windows 11
+
+O `dotnet test` pode falhar com "Uma política de Controle de Aplicativo bloqueou este arquivo". É o **Controle inteligente de aplicativos** (Smart App Control), que bloqueia os executáveis de teste porque eles não têm assinatura digital.
+
+Em máquina de desenvolvimento, desative-o em *Segurança do Windows → Controle de aplicativos e do navegador*. **Dependendo da versão do Windows, religá-lo exige reinstalar o sistema.**
 
 ## Desenvolver o frontend
 
-Para desenvolver, com o compose rodando e recarga a cada mudança em `http://localhost:5173`:
+Com o compose rodando, este comando abre a aplicação em `http://localhost:5173` e recarrega a cada mudança:
 
 ```bash
 cd frontend
@@ -118,7 +163,13 @@ npm test
 npm run build
 ```
 
-Os testes de tela (Playwright, com o axe para acessibilidade) usam o sistema real, inclusive o formulário do Keycloak. Eles vão fechar períodos e trocar extratos, então só rodam numa cópia isolada do compose, com outro nome, outros volumes e outras portas, e param se `E2E_ISOLATED` não for `1` ou se a porta não for a 23000. Na raiz do repositório:
+### Testes de tela
+
+Os testes de tela usam o Playwright, com o axe para acessibilidade. Eles rodam no sistema real, inclusive no formulário do Keycloak.
+
+Como fecham períodos e trocam extratos, só rodam numa cópia isolada do compose, com outro nome, outros volumes e outras portas. Eles param se `E2E_ISOLATED` não for `1` ou se a porta não for a 23000.
+
+Na raiz do repositório:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build --wait
@@ -133,19 +184,44 @@ No PowerShell, defina a variável antes: `$env:E2E_ISOLATED = "1"; npm run e2e`.
 
 ## Imagens e Actions fixadas
 
-Uma tag de imagem (`2025-latest`, `10.0`) ou de Action (`@v4`) pode passar a apontar para outro conteúdo sem nenhuma mudança no repositório. Por isso toda imagem do compose e dos Dockerfiles leva o digest ao lado da tag (`tag@sha256:...`), e toda Action leva o SHA do commit, com a versão num comentário (`actions/checkout@<sha> # v4.4.0`).
+Uma tag de imagem (`2025-latest`, `10.0`) ou de Action (`@v4`) pode passar a apontar para outro conteúdo sem nenhuma mudança no repositório. Por isso cada referência leva também um hash:
 
-- O [`scripts/check-pinned.sh`](../scripts/check-pinned.sh) roda no CI e falha se alguma referência não estiver fixada.
-- O [Dependabot](../.github/dependabot.yml) abre toda semana PRs que atualizam a tag e o digest juntos, para os pacotes NuGet e npm, as imagens dos Dockerfiles e do compose, as Actions e o provider do Terraform.
-- A exceção é a CU do SQL Server. O Dependabot lê `-CU11-GDR1-ubuntu-24.04` como sufixo e não compara CUs, então só atualiza o digest se a Microsoft republicar a mesma tag. A troca de CU é manual, no `docker-compose.yml`, no `db/Dockerfile` e nas fixtures, no mesmo PR.
-- O projeto segue no .NET 10 LTS ([ADR 0004](adr/0004-dotnet-10-lts-como-plataforma.md)): as imagens `dotnet/*` e os pacotes `Microsoft.AspNetCore.*`, `Microsoft.Bcl.*`, `Microsoft.EntityFrameworkCore*`, `Microsoft.Extensions.*` e o `dotnet-ef` recebem só versões de correção e menores, nunca um major novo. Cada um desses conjuntos chega num PR só, porque as versões saem juntas.
-- No frontend, duas trocas também são manuais: um major do TypeScript, que depende do suporte do `typescript-eslint`, e a linha estável do nginx (hoje a 1.30), porque o Dependabot não a distingue da linha de desenvolvimento.
-- As fixtures de teste (Testcontainers) usam as mesmas imagens do compose. O Dependabot não lê C#, então quem aceita um PR que muda uma imagem do compose atualiza a fixture no mesmo PR. O script confere que cada imagem das fixtures, e a do `db/Dockerfile`, é igual à do compose.
+- **Imagens** do compose e dos Dockerfiles levam o digest ao lado da tag (`tag@sha256:...`).
+- **Actions** levam o SHA do commit, com a versão num comentário (`actions/checkout@<sha> # v4.4.0`).
+
+O [`scripts/check-pinned.sh`](../scripts/check-pinned.sh) roda no CI e falha se alguma referência não estiver fixada.
+
+### O que o Dependabot atualiza
+
+O [Dependabot](../.github/dependabot.yml) abre PRs toda semana e atualiza a tag e o digest juntos. Ele cobre os pacotes NuGet e npm, as imagens dos Dockerfiles e do compose, as Actions e o provider do Terraform.
+
+O projeto segue no .NET 10 LTS ([ADR 0004](adr/0004-dotnet-10-lts-como-plataforma.md)). Por isso estas dependências só recebem versões de correção e menores, nunca um major novo:
+
+- as imagens `dotnet/*`;
+- `Microsoft.AspNetCore.*`, `Microsoft.Bcl.*`, `Microsoft.EntityFrameworkCore*` e `Microsoft.Extensions.*`;
+- o `dotnet-ef`.
+
+Cada um desses conjuntos chega num PR só, porque as versões saem juntas.
+
+### O que é atualizado à mão
+
+- **A versão do SQL Server.** O Dependabot lê `-CU11-GDR1-ubuntu-24.04` como sufixo e não compara as atualizações cumulativas (CUs). Ele só atualiza o digest se a Microsoft republicar a mesma tag. A troca de CU é feita no `docker-compose.yml`, no `db/Dockerfile` e nas fixtures, no mesmo PR.
+- **As imagens das fixtures de teste (Testcontainers).** São as mesmas do compose, mas o Dependabot não lê C#. Quem aceita um PR que muda uma imagem do compose atualiza a fixture no mesmo PR. O `check-pinned.sh` confere que as imagens das fixtures e a do `db/Dockerfile` são iguais às do compose.
+- **Um major do TypeScript,** que depende do suporte do `typescript-eslint`.
+- **A linha estável do nginx,** hoje a 1.30. O Dependabot não a distingue da linha de desenvolvimento.
 
 ## Como o projeto é desenvolvido
 
 - Uma branch por tarefa e pull request com checklist de autorrevisão. A `main` é protegida e exige CI verde.
 - Commits no padrão Conventional Commits, em português.
 - TDD com xUnit v3 e, no frontend, Vitest.
-- O CI confere que imagens e Actions estão fixadas (`scripts/check-pinned.sh`) e roda `dotnet format --verify-no-changes`, build, testes, `docker compose build` e um teste de fumaça que sobe o compose, chama o `/health/ready` da API e do serviço de conciliação e confere que as duas recusam uma chamada sem token e aceitam um token real do Keycloak. Outros dois jobs cuidam do frontend: um roda lint, testes, conferência dos tipos gerados e build; o outro sobe o compose isolado e roda os testes de tela.
 - Código e identificadores em inglês; documentação em português.
+
+O CI tem quatro jobs:
+
+1. **Backend:** confere as imagens e Actions fixadas (`scripts/check-pinned.sh`) e roda `dotnet format --verify-no-changes`, build, testes e `docker compose build`. Depois sobe o compose e faz um teste de fumaça, uma checagem rápida de que o sistema responde.
+2. **Frontend:** roda lint, testes, conferência dos tipos gerados e build.
+3. **Testes de tela:** sobe o compose isolado e roda o Playwright.
+4. **Infraestrutura:** confere a formatação e a validade do Terraform e testa as funções do CloudFront. Não acessa a conta da AWS.
+
+O teste de fumaça chama o `/health/ready` da API e do serviço de conciliação. Ele também confere que as duas recusam uma chamada sem token e aceitam um token real do Keycloak.
