@@ -4,7 +4,9 @@
 
 Um mini core bancário: registra depósitos, saques, transferências e empréstimos com contabilidade de partidas dobradas, compara os lançamentos com o extrato do banco e gera um relatório de crédito no estilo do que um banco envia ao regulador. É um projeto de portfólio, com backend em .NET, telas em React e deploy na AWS.
 
-▶ **[Assista à explicação em vídeo (8 min)](https://youtu.be/w9HuW7999Yo)**: o caminho de um depósito pelo sistema, da contabilidade à AWS.
+**Explicação em vídeo (8 min):** o caminho de um depósito pelo sistema, da contabilidade à AWS. O player começa sem som.
+
+https://github.com/user-attachments/assets/9ea3aac0-236c-4dee-a6e6-1fc40d163caf
 
 ![Tela de conciliação aberta num endereço da AWS: três divergências do dia, com o detalhe de um depósito em que o extrato tem R$ 1,00 a mais que o razão](docs/aws/conciliacao.png)
 
