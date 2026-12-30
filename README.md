@@ -98,10 +98,10 @@ O sistema foi para a AWS em 30/12/2026, numa sessão de poucas horas: criado, te
 
 ![Mapa da sessão na AWS: CloudFront na frente, load balancer interno, ECS Fargate, RDS e Amazon MQ em sub-redes privadas](docs/architecture/aws.png)
 
-- **Uma entrada só.** O banco e a mensageria ficam em sub-redes sem saída para a internet, e o load balancer não tem endereço público.
-- **Sem chave guardada.** O GitHub Actions entra na conta por OIDC, com aprovação manual. As senhas são geradas a cada sessão.
-- **Custo sob controle.** O orçamento com alertas foi o primeiro recurso criado. Uma salvaguarda apaga tudo sozinha depois de 4 horas, e um script confere cada serviço no fim. Estimativa pelos preços de tabela: US$ 0,30 por hora.
-- **Ensaio antes.** O mesmo desenho roda na máquina local, com as mesmas versões do banco e do broker.
+- **Uma entrada só:** O banco e a mensageria ficam em sub-redes sem saída para a internet, e o load balancer não tem endereço público.
+- **Sem chave guardada:** O GitHub Actions entra na conta por OIDC, com aprovação manual. As senhas são geradas a cada sessão.
+- **Custo sob controle:** O orçamento com alertas foi o primeiro recurso criado. Uma salvaguarda apaga tudo sozinha depois de 4 horas, e um script confere cada serviço no fim. Estimativa pelos preços de tabela: US$ 0,30 por hora.
+- **Ensaio antes:** O mesmo desenho roda na máquina local, com as mesmas versões do banco e do broker.
 
 ![Console da AWS: a VPC do projeto, com duas sub-redes públicas e duas privadas, e nenhuma rota das privadas para a internet](docs/aws/vpc.png)
 
@@ -124,9 +124,9 @@ Como preparar uma conta e repetir a sessão: [AWS](docs/aws/README.md).
 
 ## Como o projeto é desenvolvido
 
-- **Testes primeiro.** No CI de 30/12/2026, 757 testes no backend, 172 no frontend e 48 de tela. Os de integração sobem SQL Server, RabbitMQ e S3 emulado em containers, e os de tela usam o sistema inteiro, com conferência de acessibilidade.
-- **Uma branch por tarefa.** Pull request com checklist de autorrevisão, e a `main` protegida, que só aceita CI verde.
-- **Decisões escritas.** Cada escolha importante tem um registro curto com o contexto, as alternativas e as consequências:
+- **Testes primeiro:** No CI de 30/12/2026, 757 testes no backend, 172 no frontend e 48 de tela. Os de integração sobem SQL Server, RabbitMQ e S3 emulado em containers, e os de tela usam o sistema inteiro, com conferência de acessibilidade.
+- **Uma branch por tarefa:** Pull request com checklist de autorrevisão, e a `main` protegida, que só aceita CI verde.
+- **Decisões escritas:** Cada escolha importante tem um registro curto com o contexto, as alternativas e as consequências:
 
 | ADR | Decisão |
 |---|---|
