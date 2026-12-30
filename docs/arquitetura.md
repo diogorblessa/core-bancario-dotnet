@@ -2,11 +2,11 @@
 
 ![Mapa da arquitetura: Keycloak, frontend, API com os módulos Credit e Ledger, conciliação, worker do relatório, SQL Server, RabbitMQ e S3](architecture/arquitetura.png)
 
-- **Monolito modular:** cada módulo tem quatro projetos (`Domain`, `Application`, `Infrastructure`, `Contracts`) e um schema próprio no banco. Um módulo só enxerga o `Contracts` de outro. Ver [ADR 0001](adr/0001-monolito-modular-na-fase-1.md).
-- **Ledger:** cada operação gera uma transação contábil cujos débitos e créditos sempre fecham em zero. Tem idempotência por chave, concorrência otimista e outbox gravado na mesma transação.
-- **Conciliação:** um serviço próprio, com database própria ([ADR 0011](adr/0011-extracao-da-conciliacao-para-servico-proprio.md)). Consome os eventos do ledger via RabbitMQ, com retry e fila de mensagens mortas ([ADR 0010](adr/0010-mensageria-com-rabbitmq-client.md)), e concilia contra um extrato externo fictício. Ver [Conciliação](conciliacao.md).
-- **Crédito:** um módulo do monolito. A concessão e o pagamento de parcela lançam no ledger sem transação compartilhada com ele: o contrato fica pendente até o ledger confirmar, e o reenvio usa a mesma chave de idempotência ([ADR 0012](adr/0012-integracao-credit-ledger-por-idempotencia.md)).
-- **Relatório regulatório:** um Worker Service calcula a posição de crédito por cliente, valida contra a contabilidade e contra um XSD, e envia o arquivo para o S3, emulado localmente pelo Floci ([ADR 0003](adr/0003-floci-como-emulador-de-aws.md)). Ver [Relatório regulatório](relatorio-regulatorio.md).
+- **Monolito modular:** um processo só, dividido em módulos. Cada módulo tem quatro projetos (`Domain`, `Application`, `Infrastructure`, `Contracts`) e um schema próprio no banco. Um módulo só enxerga o `Contracts` de outro. Ver [ADR 0001](adr/0001-monolito-modular-na-fase-1.md).
+- **Ledger:** a contabilidade do sistema. Cada operação gera um lançamento cujos débitos e créditos sempre fecham em zero. Tem idempotência por chave e concorrência otimista. Os eventos a publicar são gravados na mesma transação, numa tabela chamada outbox.
+- **Conciliação:** um serviço próprio, com database própria ([ADR 0011](adr/0011-extracao-da-conciliacao-para-servico-proprio.md)). Recebe os eventos do ledger pelo RabbitMQ, com retry e fila de mensagens mortas (DLQ) ([ADR 0010](adr/0010-mensageria-com-rabbitmq-client.md)). Depois os compara com um extrato externo fictício. Ver [Conciliação](conciliacao.md).
+- **Crédito:** um módulo do monolito. A concessão e o pagamento de parcela lançam no ledger, sem transação compartilhada com ele. O contrato fica pendente até o ledger confirmar, e o reenvio usa a mesma chave de idempotência ([ADR 0012](adr/0012-integracao-credit-ledger-por-idempotencia.md)).
+- **Relatório regulatório:** um Worker Service, que calcula a posição de crédito de cada cliente. Ele a valida contra o ledger e contra um XSD e envia o arquivo para o S3. Na máquina local, o S3 é emulado pelo Floci ([ADR 0003](adr/0003-floci-como-emulador-de-aws.md)). Ver [Relatório regulatório](relatorio-regulatorio.md).
 
 ## Frontend
 
@@ -14,16 +14,50 @@ Uma aplicação React + TypeScript em [`frontend/`](../frontend/), para o analis
 
 Com o `docker compose up` rodando, abra `http://localhost:3000` e entre com um dos usuários do [login local](ambiente-local.md#login-local).
 
-- **Conciliação** (`/conciliacao`): as divergências de uma data, com uma frase que explica cada uma. Abre no dia anterior, porque o extrato de um dia chega na manhã seguinte. As setas ↑ e ↓ percorrem os itens, e o endereço guarda a data, a aba e o item, então um link reabre a mesma tela. Para ver dados, execute o [roteiro dos 4 status](conciliacao.md#roteiro-os-4-status) e abra `http://localhost:3000/conciliacao?data=2026-11-20`.
-- **Saldo e extrato** (`/saldo-e-extrato`): procura o cliente por uma parte do nome e mostra o saldo da conta dele numa data (hoje, se nenhuma for escolhida) e o extrato até essa data, em páginas de 50 lançamentos, do mais antigo ao mais recente. O endereço guarda o cliente (só o id, nunca o nome nem o CPF), a data e a página.
-- **Relatórios** (`/relatorios`): os arquivos do relatório regulatório, do mês mais recente ao mais antigo, com a data, o tamanho e o SHA-256 de cada um. O supervisor baixa o arquivo por ali. O analista vê a mesma lista, sem o botão, porque o arquivo traz o CPF completo dos clientes.
-- **Períodos** (`/periodos`): os meses do calendário contábil, do atual ao primeiro, cada um aberto ou fechado. O supervisor fecha por ali o próximo período, depois de uma confirmação, porque o fechamento não tem volta. O analista vê a mesma lista, sem o botão. Se a rede cair antes da resposta, tentar de novo na mesma caixa de diálogo repete a chave de idempotência.
-- **Login:** Authorization Code com PKCE, com o `oidc-client-ts`. O token fica só na memória da página: ao recarregar, o Keycloak devolve a sessão sem pedir senha. O token é renovado 1 minuto antes de vencer, então a sessão dura enquanto a aba estiver aberta, até o limite de 10 horas do Keycloak.
+### As quatro telas
+
+**Conciliação** (`/conciliacao`)
+
+- Mostra as divergências de uma data, com uma frase que explica cada uma. As setas ↑ e ↓ percorrem os itens.
+- Abre no dia anterior, porque o extrato de um dia chega na manhã seguinte.
+- O endereço guarda a data, a aba e o item, então um link reabre a mesma consulta.
+- Para ver dados, execute o [roteiro dos 4 status](conciliacao.md#roteiro-os-4-status) e abra `http://localhost:3000/conciliacao?data=2026-11-20`.
+
+**Saldo e extrato** (`/saldo-e-extrato`)
+
+- Procura o cliente por uma parte do nome.
+- Mostra o saldo da conta dele numa data (hoje, se nenhuma for escolhida) e o extrato até essa data. São páginas de 50 lançamentos, do mais antigo ao mais recente.
+- O endereço guarda o cliente, a data e a página. Do cliente, só o id, nunca o nome nem o CPF.
+
+**Relatórios** (`/relatorios`)
+
+- Lista os arquivos do relatório regulatório, do mês mais recente ao mais antigo, com a data, o tamanho e o SHA-256 de cada um.
+- O supervisor baixa o arquivo por ali. O analista vê a mesma lista, sem o botão, porque o arquivo traz o CPF completo dos clientes.
+
+**Períodos** (`/periodos`)
+
+- Lista os meses do calendário contábil, do atual ao primeiro, cada um aberto ou fechado.
+- O supervisor fecha por ali o próximo período, depois de uma confirmação, porque o fechamento não tem volta. O analista vê a mesma lista, sem o botão.
+- Se a rede cair antes da resposta, tentar de novo na mesma caixa de diálogo repete a chave de idempotência.
+
+### Login e papéis
+
+- **Login:** Authorization Code com PKCE, com o `oidc-client-ts`.
+- **Token só na memória da página.** Ao recarregar, o Keycloak devolve a sessão sem pedir senha.
+- **Renovação:** o token é renovado 1 minuto antes de vencer. A sessão dura enquanto a aba estiver aberta, até o limite de 10 horas do Keycloak.
 - **Papel na tela é conveniência.** Quem decide é a API, que confere o papel no token a cada chamada.
+
+### Como o frontend conversa com as APIs
+
 - **Tipos gerados do contrato:** `npm run generate:api` cria os tipos TypeScript a partir de [`openapi/`](../openapi/). O CI gera de novo e falha se o resultado for diferente do que está no Git.
-- **Nenhum endereço no build:** a aplicação lê `/config.json` ao abrir. No container, o arquivo é escrito na subida a partir das variáveis `OIDC_AUTHORITY`, `OIDC_CLIENT_ID`, `LEDGER_API_URL` e `RECONCILIATION_API_URL`; se faltar uma, o container não sobe.
-- **CORS:** a página e as APIs têm origens diferentes, então cada API libera as origens da lista `Cors:AllowedOrigins`. No compose, são o frontend (`http://localhost:3000`) e o servidor de desenvolvimento (`http://localhost:5173`). Sem a lista, nenhuma outra origem lê a API pelo navegador. Isso protege quem usa o navegador, não a API: o que protege a API é o token.
-- **Direção visual:** cores, fontes, espaços e regras estão no [`DESIGN.md`](../DESIGN.md); para quem é e o que a aplicação faz, no [`PRODUCT.md`](../PRODUCT.md).
+- **Nenhum endereço no build.** A aplicação lê `/config.json` ao abrir. No container, o arquivo é escrito na subida a partir das variáveis `OIDC_AUTHORITY`, `OIDC_CLIENT_ID`, `LEDGER_API_URL` e `RECONCILIATION_API_URL`. Se faltar uma, o container não sobe.
+- **CORS.** A página e as APIs têm origens diferentes, então cada API libera as origens da lista `Cors:AllowedOrigins`. No compose, são o frontend (`http://localhost:3000`) e o servidor de desenvolvimento (`http://localhost:5173`).
+
+Sem a lista, nenhuma outra origem lê a API pelo navegador. Isso protege quem usa o navegador. O que protege a API é o token.
+
+### Direção visual
+
+Cores, fontes, espaços e regras estão no [`DESIGN.md`](../DESIGN.md). Para quem é e o que a aplicação faz, no [`PRODUCT.md`](../PRODUCT.md).
 
 ## Estrutura
 
