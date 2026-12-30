@@ -41,8 +41,9 @@ data "aws_iam_policy_document" "deploy_network" {
       "cloudfront:List*",
       "ec2:Describe*",
       "ec2:GetManagedPrefixListEntries",
-      # The load balancer service may check it when creating one: Terraform itself never calls it.
+      # The load balancer service checks both when creating one: Terraform itself never calls them.
       "ec2:GetSecurityGroupsForVpc",
+      "ec2:ValidateSecurityGroupQuotasForInterface",
       "elasticloadbalancing:Describe*",
     ]
     resources = ["*"]
@@ -126,23 +127,23 @@ data "aws_iam_policy_document" "deploy_network" {
     }
   }
 
-  # Amazon MQ creates its network interface with the permissions of who creates the broker.
+  # Amazon MQ creates and deletes its network interface and endpoint with the permissions of who creates or deletes the
+  # broker. Before deleting, it tests each action on "*/*" and without conditions, so these cannot be limited further.
   statement {
     sid = "BrokerNetworkInterface"
     actions = [
       "ec2:CreateNetworkInterface",
       "ec2:DeleteNetworkInterface",
+      "ec2:DeleteNetworkInterfacePermission",
+      "ec2:DeleteVpcEndpoints",
       "ec2:DetachNetworkInterface",
     ]
     resources = ["arn:aws:ec2:${local.region}:${local.account_id}:*/*"]
   }
 
   statement {
-    sid = "BrokerNetworkInterfacePermission"
-    actions = [
-      "ec2:CreateNetworkInterfacePermission",
-      "ec2:DeleteNetworkInterfacePermission",
-    ]
+    sid       = "BrokerNetworkInterfacePermission"
+    actions   = ["ec2:CreateNetworkInterfacePermission"]
     resources = ["arn:aws:ec2:${local.region}:${local.account_id}:*/*"]
 
     condition {

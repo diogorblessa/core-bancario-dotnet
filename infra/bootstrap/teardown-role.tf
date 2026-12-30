@@ -100,14 +100,17 @@ data "aws_iam_policy_document" "teardown" {
     resources = ["*"]
   }
 
-  # Amazon MQ removes its network interface with the permissions of who deletes the broker.
+  # Amazon MQ removes its network interface and endpoint with the permissions of who deletes the broker. Before that, it
+  # tests each action on "*/*" and without conditions, so these cannot be limited further.
   statement {
     sid = "BrokerNetworkInterface"
     actions = [
       "ec2:DeleteNetworkInterface",
+      "ec2:DeleteNetworkInterfacePermission",
+      "ec2:DeleteVpcEndpoints",
       "ec2:DetachNetworkInterface",
     ]
-    resources = ["arn:aws:ec2:${local.region}:${local.account_id}:network-interface/*"]
+    resources = ["arn:aws:ec2:${local.region}:${local.account_id}:*/*"]
   }
 
   # Everything whose ARN carries the project's name. No permission to change an ECS service (they need force_delete) nor to

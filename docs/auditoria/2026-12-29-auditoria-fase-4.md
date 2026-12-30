@@ -226,3 +226,10 @@ Na stack isolada, com tokens reais:
 **Limites aceitos:** HTTP entre o CloudFront e o load balancer, por conexão privada da AWS, e, por causa dele, cookies do Keycloak sem `Secure`; a senha do broker no estado; tarefas com endereço público, para dispensar o NAT, mas sem porta aberta para a internet.
 
 **O que só a sessão prova:** o VPC origin, inclusive se o grupo de segurança que a AWS cria para ele some a tempo de apagar a VPC; as permissões com os serviços reais; o tempo de criação, o Keycloak criando as tabelas no `db.t3.micro` e a conexão com o certificado do RDS.
+
+**O que a sessão mostrou (2026-12-30):** o sistema subiu e passou no `aws-smoke` (4 de 4), e nada da sessão sobrou na conta. Tudo o que estava em aberto acima funcionou, menos duas permissões:
+
+| Problema | Efeito | Correção | Prova |
+|---|---|---|---|
+| A role de deploy não tinha `ec2:ValidateSecurityGroupQuotasForInterface`, que a AWS exige ao criar um load balancer | O primeiro `deploy` parou, com o banco e o broker já criados | Permissão acrescentada, só de leitura | O segundo `deploy` continuou de onde o primeiro parou e terminou |
+| As duas roles não podiam apagar o broker: o Amazon MQ testa `ec2:DeleteNetworkInterfacePermission` em qualquer recurso e sem informar o serviço | O `destroy` deixou o broker ligado, e a salvaguarda também deixaria | Ação permitida nas duas roles, com `ec2:DeleteVpcEndpoints`, que a AWS também lista | A salvaguarda apagou o broker e o resto da rede, com a role dela |

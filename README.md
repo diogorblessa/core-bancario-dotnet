@@ -531,7 +531,7 @@ O Terraform de [`infra/bootstrap`](infra/bootstrap) é aplicado uma vez, da máq
   - `aws`, que exige aprovação, assume a `core-bancario-deploy`, que cria e apaga;
   - `aws-teardown`, a salvaguarda que apaga tudo sozinha, sem aprovação, assume a `core-bancario-teardown`, que só lê e apaga. Só a `main` pode usá-lo.
 
-As permissões das duas se limitam aos recursos com o prefixo `core-bancario` ou, onde a AWS não aceita nome, com a tag do projeto. Além das leituras, três permissões de escrita valem para a conta inteira: sobre as definições de task do ECS, os controles de acesso à origem do CloudFront e as interfaces de rede, que o broker cria. Por isso a conta deve ser só deste projeto. As roles que o deploy cria para os containers precisam levar o limite `core-bancario-task-boundary`; sem ele, quem cria roles poderia dar a si mesmo acesso de administrador.
+As permissões das duas se limitam aos recursos com o prefixo `core-bancario` ou, onde a AWS não aceita nome, com a tag do projeto. Além das leituras, três permissões de escrita valem para a conta inteira: sobre as definições de task do ECS, os controles de acesso à origem do CloudFront e as interfaces de rede e os endpoints, que o broker cria. Por isso a conta deve ser só deste projeto. As roles que o deploy cria para os containers precisam levar o limite `core-bancario-task-boundary`; sem ele, quem cria roles poderia dar a si mesmo acesso de administrador.
 
 ### Aplicar numa conta
 
