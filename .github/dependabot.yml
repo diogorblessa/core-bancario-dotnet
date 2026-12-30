@@ -91,7 +91,9 @@ updates:
       include: scope
 
   - package-ecosystem: terraform
-    directory: /infra/bootstrap
+    directories:
+      - /infra/aws
+      - /infra/bootstrap
     schedule:
       interval: weekly
     commit-message:

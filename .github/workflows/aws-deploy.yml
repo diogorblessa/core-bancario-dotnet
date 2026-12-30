@@ -1,7 +1,11 @@
 name: AWS deploy
 
-# Started by hand. For now it only proves that GitHub and AWS trust each other: both actions print the identity of the
-# deploy role, with the account id masked.
+# Started by hand. "deploy" creates the whole system of infra/aws, loads the demonstration data and checks the screens;
+# four hours later, teardown-safety destroys it without waiting for anyone. "destroy" does the same earlier.
+# Before a second deploy, cancel the run of the first one: its safeguard would destroy the new session.
+# The log is public: the account id, the ids of the roles and the passwords are masked before anything can print them.
+run-name: AWS ${{ inputs.action }}
+
 on:
   workflow_dispatch:
     inputs:
@@ -14,20 +18,64 @@ on:
 permissions:
   contents: read
 
+env:
+  AWS_REGION: us-east-1
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  TF_VAR_image_tag: ${{ github.sha }}
+
 jobs:
-  identity:
+  # Apart from the deploy because npm runs code of many packages, and there it would run next to the AWS credentials.
+  page:
+    if: inputs.action == 'deploy'
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: page
+          path: frontend/dist
+          if-no-files-found: error
+
+  deploy:
+    needs: page
+    runs-on: ubuntu-latest
+    timeout-minutes: 115
     # The role only trusts this environment, which waits for an approval.
     environment: aws
     permissions:
       contents: read
       id-token: write
+    outputs:
+      url: ${{ steps.infrastructure.outputs.url }}
+      supervisor: ${{ steps.passwords.outputs.supervisor }}
     steps:
-      # The unique id of a role (AROA...) encodes the account id, and the next step prints it.
+      # Used only after everything is created, so its absence must stop the run here.
+      - name: Check the key of the screens job
+        env:
+          SCREENS_KEY: ${{ secrets.SCREENS_KEY }}
+        run: test -n "$SCREENS_KEY"
+
+      # The unique id of a role (AROA...) encodes the account id.
       - name: Mask the role id
         env:
           ROLE_ID: ${{ secrets.AWS_DEPLOY_ROLE_ID }}
         run: test -n "$ROLE_ID" && echo "::add-mask::$ROLE_ID"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -36,5 +84,239 @@ jobs:
           role-duration-seconds: 7200
           mask-aws-account-id: true
 
-      - name: Show the assumed role
-        run: aws sts get-caller-identity --query Arn --output text
+      # A tag cannot be written twice, so an image already sent by an earlier run of the same commit is skipped.
+      - name: Build and push the images
+        run: |
+          registry=$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_REGION.amazonaws.com
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+
+          push() {
+            local name=$1 image=$registry/core-bancario/$1:$GITHUB_SHA
+            shift
+            if ! aws ecr describe-images --repository-name "core-bancario/$name" --image-ids "imageTag=$GITHUB_SHA" > /dev/null 2>&1; then
+              docker build --quiet --provenance=false --tag "$image" "$@" .
+              docker push --quiet "$image"
+            fi
+          }
+
+          hosts=src/Hosts
+          push api --file $hosts/CoreBanking.Api/Dockerfile --target runtime
+          push ledger-migrator --file $hosts/CoreBanking.Api/Dockerfile --target migrator
+          push credit-migrator --file $hosts/CoreBanking.Api/Dockerfile --target credit-migrator
+          push reconciliation --file $hosts/CoreBanking.Reconciliation.Service/Dockerfile --target runtime
+          push reconciliation-migrator --file $hosts/CoreBanking.Reconciliation.Service/Dockerfile --target migrator
+          push regulatory-worker --file $hosts/CoreBanking.RegulatoryReporting.Worker/Dockerfile
+          push db-init --file db/Dockerfile
+          push keycloak --file keycloak/Dockerfile --build-arg KC_HTTP_RELATIVE_PATH=/auth
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Create the infrastructure
+        id: infrastructure
+        working-directory: infra/aws
+        env:
+          STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+        run: |
+          terraform init -lockfile=readonly -backend-config="bucket=$STATE_BUCKET"
+          # Without showing the plan: see destroy.sh.
+          terraform plan -out="$RUNNER_TEMP/aws.tfplan" > /dev/null
+          terraform apply "$RUNNER_TEMP/aws.tfplan"
+          {
+            echo "URL=$(terraform output -raw url)"
+            echo "DISTRIBUTION_ID=$(terraform output -raw distribution_id)"
+            echo "WEB_BUCKET=$(terraform output -raw web_bucket)"
+            echo "TASK_NETWORK=$(terraform output -raw task_network)"
+          } >> "$GITHUB_ENV"
+          echo "url=$(terraform output -raw url)" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare the databases
+        run: |
+          for job in db-init ledger-migrator credit-migrator reconciliation-migrator; do
+            bash infra/aws/run-task.sh "$job"
+          done
+
+      - name: Start the services
+        run: |
+          services=(core-bancario-keycloak core-bancario-api core-bancario-reconciliation)
+          for service in "${services[@]}"; do
+            aws ecs update-service --cluster core-bancario --service "$service" --desired-count 1 \
+              --query service.serviceName --output text
+          done
+          aws ecs wait services-stable --cluster core-bancario --services "${services[@]}"
+
+          # Up to 10 minutes, as the grace period of the services: Keycloak creates its tables on the first start.
+          for path in auth/realms/core-banking/.well-known/openid-configuration api/ledger/health/ready api/reconciliation/health/ready; do
+            curl --silent --show-error --fail --retry 60 --retry-delay 10 --retry-all-errors --output /dev/null "$URL/$path"
+          done
+
+      - name: Read the passwords of the demonstration
+        id: passwords
+        env:
+          SCREENS_KEY: ${{ secrets.SCREENS_KEY }}
+        run: |
+          passwords=$(aws secretsmanager get-secret-value --secret-id core-bancario/passwords --query SecretString --output text)
+          jq -r '.[] | "::add-mask::" + .' <<< "$passwords"
+          jq -r '"operations=" + .["operations-client"]' <<< "$passwords" >> "$GITHUB_OUTPUT"
+          # GitHub does not pass a masked value to another job, so the one the screens job needs goes encrypted.
+          supervisor=$(jq -rj '.["bruno-costa"]' <<< "$passwords" | openssl enc -aes-256-cbc -pbkdf2 -a -A -pass env:SCREENS_KEY)
+          echo "supervisor=$supervisor" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # The same data as the rehearsal (README): the portfolio, one statement with three divergences and one report.
+      - name: Load the data
+        env:
+          COREBANKING_CLIENT_SECRET: ${{ steps.passwords.outputs.operations }}
+        run: |
+          token_url=$URL/auth/realms/core-banking/protocol/openid-connect/token
+          dotnet run -c Release --project tools/CoreBanking.PortfolioSeeder -- --base-url "$URL/api/ledger" --token-url "$token_url"
+          dotnet run -c Release --project tools/CoreBanking.StatementGenerator -- --api "$URL/api/ledger" --token-url "$token_url" \
+            --date 2026-01-01 --drop 1 --mismatch 1 --extra 1 --output "$RUNNER_TEMP/statement.csv"
+
+          token=$(curl --silent --show-error --fail --data grant_type=client_credentials --data client_id=core-banking-operations \
+            --data-urlencode "client_secret=$COREBANKING_CLIENT_SECRET" "$token_url" | jq -r .access_token)
+          echo "::add-mask::$token"
+          curl --silent --show-error --fail --output /dev/null --header "Authorization: Bearer $token" \
+            --form date=2026-01-01 --form "file=@$RUNNER_TEMP/statement.csv" "$URL/api/reconciliation/statements"
+
+          bash infra/aws/run-task.sh regulatory-worker --reference-date 2026-10-31
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: page
+          path: frontend/dist
+
+      # The names in assets/ carry a hash of the content, so they never change. The rest is checked at each visit.
+      - name: Publish the page
+        working-directory: frontend
+        run: |
+          jq -n --arg url "$URL" '{
+            authority: ($url + "/auth/realms/core-banking"),
+            clientId: "core-banking-web",
+            ledgerApiUrl: ($url + "/api/ledger"),
+            reconciliationApiUrl: ($url + "/api/reconciliation")
+          }' > dist/config.json
+          aws s3 sync dist/assets "s3://$WEB_BUCKET/assets" --only-show-errors --cache-control "public, max-age=31536000, immutable"
+          aws s3 sync dist "s3://$WEB_BUCKET" --only-show-errors --exclude "assets/*" --cache-control no-cache
+          invalidation=$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*" --query Invalidation.Id --output text)
+          aws cloudfront wait invalidation-completed --distribution-id "$DISTRIBUTION_ID" --id "$invalidation"
+
+      - name: Summary
+        run: echo "$URL is up, until the destroy or for four hours." >> "$GITHUB_STEP_SUMMARY"
+
+  # Without access to AWS, like the page job: npm and the browser run code of others. Its only secrets are the password of
+  # a demonstration user, which lasts as long as the session, and the key that decrypts it.
+  screens:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Decrypt the password
+        env:
+          SCREENS_KEY: ${{ secrets.SCREENS_KEY }}
+          SUPERVISOR: ${{ needs.deploy.outputs.supervisor }}
+        run: |
+          password=$(openssl enc -d -aes-256-cbc -pbkdf2 -a -A -pass env:SCREENS_KEY <<< "$SUPERVISOR")
+          echo "::add-mask::$password"
+          echo "BRUNO_COSTA_PASSWORD=$password" >> "$GITHUB_ENV"
+
+      - name: Check the screens
+        working-directory: frontend
+        env:
+          AWS_SMOKE_BASE_URL: ${{ needs.deploy.outputs.url }}
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run aws-smoke
+
+      # Only the screenshots: anything else Playwright writes could carry the password.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screens
+          path: frontend/test-results/aws-smoke-screens
+          if-no-files-found: ignore
+
+  # Also after a deploy that failed halfway: what it created costs money too. The environment holds it for 240 minutes.
+  teardown-safety:
+    needs: deploy
+    if: ${{ !cancelled() && needs.deploy.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 115
+    environment: aws-teardown
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Mask the role id
+        env:
+          ROLE_ID: ${{ secrets.AWS_TEARDOWN_ROLE_ID }}
+        run: test -n "$ROLE_ID" && echo "::add-mask::$ROLE_ID"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: us-east-1
+          role-to-assume: ${{ secrets.AWS_TEARDOWN_ROLE_ARN }}
+          role-duration-seconds: 7200
+          mask-aws-account-id: true
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Destroy
+        env:
+          STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+        run: |
+          terraform -chdir=infra/aws init -lockfile=readonly -backend-config="bucket=$STATE_BUCKET"
+          bash infra/aws/destroy.sh
+
+  destroy:
+    if: inputs.action == 'destroy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 115
+    environment: aws
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Mask the role id
+        env:
+          ROLE_ID: ${{ secrets.AWS_DEPLOY_ROLE_ID }}
+        run: test -n "$ROLE_ID" && echo "::add-mask::$ROLE_ID"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: us-east-1
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-duration-seconds: 7200
+          mask-aws-account-id: true
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Destroy
+        env:
+          STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+        run: |
+          terraform -chdir=infra/aws init -lockfile=readonly -backend-config="bucket=$STATE_BUCKET"
+          bash infra/aws/destroy.sh

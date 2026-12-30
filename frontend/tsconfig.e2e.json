@@ -5,5 +5,5 @@
     "lib": ["ES2023", "DOM"],
     "strict": true
   },
-  "include": ["playwright.config.ts", "e2e"]
+  "include": ["playwright.config.ts", "playwright.aws-smoke.config.ts", "e2e"]
 }

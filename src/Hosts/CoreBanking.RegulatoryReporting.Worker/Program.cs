@@ -47,7 +47,7 @@ builder.Services.AddSingleton<IAmazonS3>(services =>
 // transient failures (5xx, 408, 429, network) with exponential backoff, with a timeout per attempt and in total, and
 // a circuit breaker. Safe here because the worker only sends GETs.
 var apiClient = builder.Services.AddHttpClient<CoreBankingApiClient>((services, http) =>
-    http.BaseAddress = services.GetRequiredService<IOptions<CoreBankingApiOptions>>().Value.BaseUrl);
+    http.BaseAddress = services.GetRequiredService<IOptions<CoreBankingApiOptions>>().Value.BaseUrl?.AsBaseAddress());
 apiClient.AddStandardResilienceHandler();
 
 // Added after the pipeline, so it runs inside each attempt: a Keycloak that is starting or restarting is retried too.

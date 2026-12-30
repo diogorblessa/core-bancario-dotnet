@@ -1,0 +1,90 @@
+# The rehearsal of the AWS session, at no cost: the versions offered there and a single public address, with the same
+# prefixes as CloudFront. Another project name (also when -p is forgotten), other volumes and one port, 24000.
+# docker compose -f docker-compose.yml -f docker-compose.aws-rehearsal.yml up -d --build --wait
+name: core-bancario-aws-rehearsal
+
+# On AWS the APIs reach Keycloak through the public address. Here that is the browser's localhost, which the containers
+# cannot call, so they still download the keys through the compose network.
+x-auth: &auth
+  Auth__Authority: http://localhost:24000/auth/realms/core-banking
+  Auth__MetadataAddress: http://keycloak:8080/auth/realms/core-banking/.well-known/openid-configuration
+
+# The page and the APIs share the origin, so no other origin is allowed.
+x-cors: &cors
+  Cors__AllowedOrigins__0: !reset null
+  Cors__AllowedOrigins__1: !reset null
+
+services:
+  # RDS: SQL Server 2025 Express, 17.00.5065 (CU11).
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2025-CU11-ubuntu-24.04@sha256:05644dad1266ca3d445d1e8f6d2ebb9a6a03df9a39376e0f7b48917356dca9d9
+    environment:
+      MSSQL_PID: Express
+    ports: !reset []
+
+  # Amazon MQ: RabbitMQ 4.3.
+  rabbitmq:
+    image: rabbitmq:4.3.9-management@sha256:4dd5091df47a8845d0f25425ffed8597a19921d60921d262709cead0405167f0
+    ports: !reset []
+
+  floci:
+    ports: !reset []
+
+  api:
+    environment:
+      <<: [*auth, *cors]
+      PathBase: /api/ledger
+      OpenApi__Enabled: "false"
+    ports: !reset []
+
+  reconciliation:
+    environment:
+      <<: [*auth, *cors]
+      PathBase: /api/reconciliation
+      OpenApi__Enabled: "false"
+    ports: !reset []
+
+  keycloak:
+    build:
+      args:
+        KC_HTTP_RELATIVE_PATH: /auth
+    environment:
+      KC_HOSTNAME: http://localhost:24000/auth
+      PUBLIC_WEB_ORIGIN: http://localhost:24000
+      DEV_WEB_ORIGIN: http://localhost:24000
+      LEDGER_SWAGGER_ORIGIN: http://localhost:24000
+      RECONCILIATION_SWAGGER_ORIGIN: http://localhost:24000
+    ports: !reset []
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/localhost/9000
+          && printf 'GET /auth/health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3
+          && head -1 <&3 | grep -q ' 200 '
+
+  # In the place of CloudFront: the page and, under their prefixes, the APIs and Keycloak.
+  frontend:
+    environment:
+      OIDC_AUTHORITY: http://localhost:24000/auth/realms/core-banking
+      LEDGER_API_URL: http://localhost:24000/api/ledger
+      RECONCILIATION_API_URL: http://localhost:24000/api/reconciliation
+    volumes:
+      - ./frontend/nginx.aws-rehearsal.conf:/etc/nginx/conf.d/default.conf:ro
+    ports: !override
+      - "127.0.0.1:24000:8080"
+    # nginx looks up the three addresses when it starts, and stops if one is missing.
+    depends_on:
+      api:
+        condition: service_healthy
+      reconciliation:
+        condition: service_started
+      keycloak:
+        condition: service_healthy
+
+  regulatory-worker:
+    environment:
+      CoreBankingApi__BaseUrl: http://api:8080/api/ledger
+      Auth__TokenEndpoint: http://keycloak:8080/auth/realms/core-banking/protocol/openid-connect/token

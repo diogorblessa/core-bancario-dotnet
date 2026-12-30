@@ -44,6 +44,24 @@ public class CoreBankingApiClientTests
         Assert.Equal(["/accounts/by-code/1.6.1/balance?asOf=2026-10-31"], handler.Requests);
     }
 
+    // Behind the public address, the API is under a prefix.
+    [Fact]
+    public async Task BaseAddressWithPrefix_KeepsIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var handler = new FakeApiHandler(path => path.Contains("/loans", StringComparison.Ordinal)
+            ? Loans(0)
+            : new { IsClosed = true, Balance = 0m });
+        var client = FakeApiHandler.Client(handler, "http://api.test/api/ledger/");
+
+        await client.IsPeriodClosedAsync("2026-10", ct);
+        await client.GetLoansAsync(AsOf, ct);
+        await client.GetAccountBalanceAsync("1.6.1", AsOf, ct);
+
+        Assert.Equal(3, handler.Requests.Count);
+        Assert.All(handler.Requests, r => Assert.StartsWith("/api/ledger/", r, StringComparison.Ordinal));
+    }
+
     private static List<LoanSnapshot> Loans(int count) =>
     [
         .. Enumerable.Range(1, count).Select(n => new LoanSnapshot(

@@ -10,8 +10,8 @@ internal sealed class FakeApiHandler(Func<string, object> respond) : HttpMessage
 {
     public List<string> Requests { get; } = [];
 
-    public static CoreBankingApiClient Client(FakeApiHandler handler) =>
-        new(new HttpClient(handler) { BaseAddress = new Uri("http://api.test") });
+    public static CoreBankingApiClient Client(FakeApiHandler handler, string baseAddress = "http://api.test") =>
+        new(new HttpClient(handler) { BaseAddress = new Uri(baseAddress) });
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {

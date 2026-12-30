@@ -15,6 +15,11 @@ output "teardown_role_arn" {
   value       = aws_iam_role.teardown.arn
 }
 
+output "teardown_role_id" {
+  description = "Value of the AWS_TEARDOWN_ROLE_ID secret, which the workflow masks."
+  value       = aws_iam_role.teardown.unique_id
+}
+
 output "state_bucket" {
   description = "Value of the TF_STATE_BUCKET secret."
   value       = aws_s3_bucket.state.bucket

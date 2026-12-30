@@ -28,6 +28,9 @@ RUN dotnet ef migrations bundle     --project src/Modules/Ledger/CoreBanking.Led
 RUN dotnet ef migrations bundle     --project src/Modules/Credit/CoreBanking.Credit.Infrastructure     --startup-project src/Modules/Credit/CoreBanking.Credit.Infrastructure     --configuration Release     --output /bundle/credit-migrator
 
 FROM mcr.microsoft.com/dotnet/runtime:10.0.16@sha256:5248d1fe87c7a74753b99db96a1509850cd22329285e614a2b58a21956ab785d AS migrator
+# The CAs of Amazon RDS, so the connection to it can check the certificate. No effect on other servers.
+COPY certs/rds-us-east-1.crt /usr/local/share/ca-certificates/
+RUN update-ca-certificates
 WORKDIR /app
 COPY --from=migrator-build /bundle/ledger-migrator .
 USER $APP_UID
@@ -35,12 +38,16 @@ USER $APP_UID
 ENTRYPOINT ["/bin/sh", "-c", "exec ./ledger-migrator --connection \"$ConnectionStrings__Ledger\""]
 
 FROM mcr.microsoft.com/dotnet/runtime:10.0.16@sha256:5248d1fe87c7a74753b99db96a1509850cd22329285e614a2b58a21956ab785d AS credit-migrator
+COPY certs/rds-us-east-1.crt /usr/local/share/ca-certificates/
+RUN update-ca-certificates
 WORKDIR /app
 COPY --from=migrator-build /bundle/credit-migrator .
 USER $APP_UID
 ENTRYPOINT ["/bin/sh", "-c", "exec ./credit-migrator --connection \"$ConnectionStrings__Credit\""]
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.16@sha256:482bca7e7729e4a3231f67968b91a9ae167943e8d9f1c9b3e8f4ec0216c3afeb AS runtime
+COPY certs/rds-us-east-1.crt /usr/local/share/ca-certificates/
+RUN update-ca-certificates
 WORKDIR /app
 COPY --from=build /app .
 USER $APP_UID

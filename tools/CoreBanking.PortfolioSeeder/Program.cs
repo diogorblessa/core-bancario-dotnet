@@ -66,7 +66,7 @@ using var tokenClient = new HttpClient();
 using var http = new HttpClient(
     new ClientCredentialsHandler(credentials, tokenClient, TimeProvider.System) { InnerHandler = new HttpClientHandler() })
 {
-    BaseAddress = baseUri,
+    BaseAddress = baseUri.AsBaseAddress(),
 };
 var api = new SeederApiClient(http);
 var ct = CancellationToken.None;
