@@ -322,7 +322,7 @@ Idempotency-Key: exemplo-emprestimo-periodo-fechado
 }
 
 ### ---------------------------------------------------------------------------
-# Roteiro do relatório regulatório (README). À parte do fluxo acima: rode num banco
+# Roteiro do relatório regulatório (docs/relatorio-regulatorio.md). À parte do fluxo acima: rode num banco
 # novo, depois do seeder da carteira fictícia e do relatório do mês fechado.
 # As datas são de dezembro de 2026: 2026-11 é o último mês completo, que o seeder
 # deixa aberto. Em outro mês, troque as datas.

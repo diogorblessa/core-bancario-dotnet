@@ -25,7 +25,7 @@
 | DEBT-018 | Parcial | Dez das onze senhas ficam só no Secrets Manager. A do broker continua no estado, trocada a cada sessão, e as versões antigas expiram em 7 dias | Adendo |
 | DEBT-019 | **Resolvido** | O `aws-smoke` roda sem trace, vídeo nem relatório, e o artefato leva só as imagens das telas | `playwright.aws-smoke.config.ts`, `aws-deploy.yml` |
 | DEBT-020 | Corrigido | Os endereços de volta do login são exatos e vêm do ambiente, o `admin-cli` do realm está desligado, e os logins com sucesso vão para o log. Do Keycloak, só `/auth/realms/core-banking/` e `/auth/resources/` são públicos: a regra está no CloudFront e, de novo, no load balancer. Nenhum administrador é criado | Tabela abaixo; `functions.test.mjs` (15 caminhos recusados); `aws-smoke` no ensaio local. Conferir na sessão |
-| DEBT-021 | Aceito | Registrado nas limitações do README | — |
+| DEBT-021 | Aceito | Registrado nas [limitações conhecidas](../limitacoes-conhecidas.md) | — |
 | DEBT-022 | **Resolvido** | Toda resposta das duas APIs sai com `Cache-Control: no-store` | `AuthorizationTests.Get_AnyAnswer_IsNotStored`, `GetReconciliation_AsAnalyst_Returns200`; `ReportEndpointTests.Download_AsSupervisor_ReturnsSameBytesAndSha256` |
 | DEBT-023 | **Resolvido** | Alertas do Dependabot ligados, job `infra` obrigatório na `main` e scan de cada imagem enviada ao ECR. O scan vale depois do próximo `terraform apply` do bootstrap | Consulta à API do GitHub; `terraform plan`: 1 recurso a criar |
 | DEBT-024 | **Resolvido** | No ledger, o login da API só apaga em `IdempotencyRecords`. No crédito, não apaga nada | `DatabasePermissionTests.ApiLogin_DeleteOnOtherTables_IsDenied` (4 tabelas), `ApiLogin_Delete_IsDenied` (2 tabelas) |

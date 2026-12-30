@@ -8,7 +8,7 @@ terraform {
     }
   }
 
-  # The bucket is created by this same configuration: the first apply uses a local state (see the README), which then
+  # The bucket is created by this same configuration: the first apply uses a local state (see docs/aws/README.md), which then
   # moves here. The bucket name carries the account id, so it comes from -backend-config and never from the repository.
   backend "s3" {
     key          = "bootstrap/terraform.tfstate"
