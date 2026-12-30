@@ -21,10 +21,10 @@ Um mini core bancário: registra depósitos, saques, transferências e emprésti
 
 ## O que o sistema faz
 
-- **Contabilidade (ledger).** Cada operação vira um lançamento em que a soma dos débitos é igual à dos créditos. Um lançamento gravado não muda: uma correção é um estorno. Um mês fechado não aceita mais lançamentos.
-- **Conciliação.** Compara os lançamentos com o extrato do banco e separa o que bate, o que tem valor diferente e o que falta de um lado ou do outro.
-- **Crédito e relatório.** Concede empréstimos, recebe parcelas e, com o mês fechado, gera um XML com a posição de cada cliente. Se a carteira não fecha com a contabilidade, o arquivo não sai.
-- **Telas de back office.** O analista consulta. O supervisor também fecha períodos e baixa relatórios.
+- **Contabilidade (ledger):** Cada operação vira um lançamento em que a soma dos débitos é igual à dos créditos. Um lançamento gravado não muda: uma correção é um estorno. Um mês fechado não aceita mais lançamentos.
+- **Conciliação:** Compara os lançamentos com o extrato do banco e separa o que bate, o que tem valor diferente e o que falta de um lado ou do outro.
+- **Crédito e relatório:** Concede empréstimos, recebe parcelas e, com o mês fechado, gera um XML com a posição de cada cliente. Se a carteira não fecha com a contabilidade, o arquivo não sai.
+- **Telas de back office:** O analista consulta. O supervisor também fecha períodos e baixa relatórios.
 
 <table>
   <tr>
