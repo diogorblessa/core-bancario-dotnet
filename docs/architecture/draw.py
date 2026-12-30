@@ -81,37 +81,39 @@ def legend(y, items):
     return out
 
 
-def save(name, w, h, title, subtitle, parts):
+def save(name, w, h, title, subtitle, parts, bg=BG):
     markers = "".join(
         f'<marker id="{k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">'
         f'<path d="M0,0 L10,5 L0,10 z" fill="{v}"/></marker>' for k, v in FLOW.items())
     head = text(40, 46, title, 24, INK, 700) + text(40, 72, subtitle, 15, MUTED) if title else ""
     with open(os.path.join(sys.argv[1], name + ".svg"), "w", encoding="utf-8", newline="\n") as f:
         f.write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
-                f'font-family="{FONT}"><defs>{markers}</defs><rect width="100%" height="100%" fill="{BG}"/>'
+                f'font-family="{FONT}"><defs>{markers}</defs><rect width="100%" height="100%" fill="{bg}"/>'
                 f'{head}{"".join(parts)}</svg>')
 
 
 # ---------- banner ----------
-chips, x = "", 56
-for chip in (".NET 10", "SQL Server", "RabbitMQ", "Keycloak", "React", "Terraform", "AWS"):
-    w = 8.1 * len(chip) + 24
-    chips += f'<rect x="{x}" y="188" width="{w}" height="32" rx="4" fill="#fff" stroke="#1F4B43" stroke-opacity=".35"/>'
-    chips += text(x + w / 2, 209, chip, 14, C["app"], 600, "middle")
-    x += w + 8
-L, R = 770, 1144
-save("banner", 1200, 270, "", "", [
-    text(56, 100, "Core bancário em .NET", 48, INK, 700),
-    text(56, 146, "Ledger contábil, conciliação e relatório de crédito", 21, MUTED),
-    chips,
-    f'<rect x="{L - 24}" y="42" width="{R - L + 48}" height="186" rx="6" fill="#fff" stroke="#D9DEDC"/>',
-    text(L, 72, "Lançamento de um depósito", 14, MUTED, 600),
-    text(R - 100, 100, "Débito", 13, MUTED, 600, "end"), text(R, 100, "Crédito", 13, MUTED, 600, "end"),
-    f'<path d="M{L},110 H{R} M{L},146 H{R} M{L},182 H{R}" stroke="#D9DEDC"/>',
-    text(L, 133, "1.1.2 Liquidação", 15), text(R - 100, 133, "250,00", 15, INK, 600, "end"),
-    text(L, 169, "4.1.1 Conta da cliente", 15), text(R, 169, "250,00", 15, INK, 600, "end"),
-    text(L, 208, "Débitos = créditos, sempre", 15, C["app"], 700),
-])
+# A conciliação em desenho: cada traço da esquerda acha o par de mesmo tamanho na direita, e um fica sem par.
+LINE, AMBER, L, R = "#A9CDBF", "#F2B04B", 900, 1040
+widths = [84, 52, 104, 68, 40, 92, 60, 76]
+pairs = {0: 1, 1: 0, 2: 3, 3: 2, 5: 4, 6: 6, 7: 5}  # posição na esquerda: posição na direita
+art = ""
+for i, w in enumerate(widths):
+    y, color = 44 + 30 * i, LINE if i in pairs else AMBER
+    art += f'<rect x="{L - w}" y="{y - 5}" width="{w}" height="10" rx="5" fill="{color}"/>'
+    if i in pairs:
+        y2 = 59 + 30 * pairs[i]
+        art += f'<rect x="{R}" y="{y2 - 5}" width="{w}" height="10" rx="5" fill="{color}"/>'
+        art += (f'<path d="M{L + 10},{y} C{L + 70},{y} {R - 70},{y2} {R - 10},{y2}" fill="none" stroke="{color}" '
+                f'stroke-width="1.8" stroke-opacity=".6"/>')
+    else:
+        art += f'<path d="M{L + 10},{y} h34" stroke="{color}" stroke-width="2.2" stroke-dasharray="5 5"/>'
+        art += f'<circle cx="{L + 52}" cy="{y}" r="6" fill="{C["app"]}" stroke="{color}" stroke-width="2.2"/>'
+save("banner", 1200, 300, "", "", [
+    text(64, 150, "Core bancário em .NET", 60, "#fff", 700),
+    text(64, 200, "Ledger contábil, conciliação e relatório de crédito", 25, "#CFE0DA"),
+    art,
+], C["app"])
 
 # ---------- arquitetura ----------
 A, B, D = 70, 480, 920
