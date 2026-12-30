@@ -186,3 +186,7 @@ jobs:
             terraform -chdir="$root" init -backend=false -input=false
             terraform -chdir="$root" validate
           done
+
+      # The rules CloudFront applies to each address, such as what of Keycloak is public.
+      - name: CloudFront functions
+        run: node --test infra/aws/cloudfront-functions/functions.test.mjs

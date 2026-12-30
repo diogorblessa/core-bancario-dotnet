@@ -20,11 +20,11 @@
 | ID | Status | O que mudou | Teste ou prova |
 |---|---|---|---|
 | BUG-018 | Corrigido | Cada requisição autenticada gera uma linha de log com método, caminho, status, `UserId` e `ClientId`, seja qual for a resposta. A query string fica de fora, porque a busca de clientes pode trazer um CPF | `LoggingTests.AuthenticatedRequest_LogsWhoAskedAndTheAnswer` (200, 403, 404 e 422), `AuthorizationTests.UploadStatement_LogsWhoSentIt` |
-| BUG-019 | Corrigido | O workflow mascara o ID interno da role antes de assumi-la, falha se o segredo faltar e mostra só o ARN. O log publicado foi apagado | Conferido no próximo run do workflow |
-| DEBT-017 | Aberto, requisito do deploy | — | — |
-| DEBT-018 | Aberto, requisito do deploy | — | — |
-| DEBT-019 | Aberto, requisito do deploy | — | — |
-| DEBT-020 | Parcial | Os endereços de volta do login são exatos e vêm do ambiente, o `admin-cli` do realm está desligado, e os logins com sucesso vão para o log. O bloqueio do realm `master` depende do CloudFront e é requisito do deploy | Tabela abaixo; o CI confere a recusa do `admin-cli` |
+| BUG-019 | **Resolvido** | O workflow mascara o ID interno das duas roles antes de assumi-las, falha se o segredo faltar e não mostra o plano do Terraform. O log publicado foi apagado | Run 52641889913: 0 ocorrências do ID da conta e do ID da role. Para o plano, ver o Adendo |
+| DEBT-017 | Corrigido | CSP, HSTS, `nosniff` e `Referrer-Policy` numa função do CloudFront, só na página; HTTP redireciona para HTTPS | `functions.test.mjs`; no ensaio local, `aws-smoke`. Conferir na sessão |
+| DEBT-018 | Parcial | As dez senhas geradas ficam só no Secrets Manager. A do broker e o cabeçalho da origem continuam no estado, trocados a cada sessão, e as versões antigas expiram em 7 dias | Adendo |
+| DEBT-019 | **Resolvido** | O `aws-smoke` roda sem trace, vídeo nem relatório, e o artefato leva só as imagens das telas | `playwright.aws-smoke.config.ts`, `aws-deploy.yml` |
+| DEBT-020 | Corrigido | Os endereços de volta do login são exatos e vêm do ambiente, o `admin-cli` do realm está desligado, e os logins com sucesso vão para o log. Do Keycloak, só `/auth/realms/core-banking/` e `/auth/resources/` são públicos: a regra está no CloudFront e, de novo, no load balancer. Nenhum administrador é criado | Tabela abaixo; `functions.test.mjs` (15 caminhos recusados); `aws-smoke` no ensaio local. Conferir na sessão |
 | DEBT-021 | Aceito | Registrado nas limitações do README | — |
 | DEBT-022 | **Resolvido** | Toda resposta das duas APIs sai com `Cache-Control: no-store` | `AuthorizationTests.Get_AnyAnswer_IsNotStored`, `GetReconciliation_AsAnalyst_Returns200`; `ReportEndpointTests.Download_AsSupervisor_ReturnsSameBytesAndSha256` |
 | DEBT-023 | **Resolvido** | Alertas do Dependabot ligados, job `infra` obrigatório na `main` e scan de cada imagem enviada ao ECR. O scan vale depois do próximo `terraform apply` do bootstrap | Consulta à API do GitHub; `terraform plan`: 1 recurso a criar |
@@ -190,3 +190,32 @@ Na stack isolada, com tokens reais:
 - **Entradas:** valores zero, negativos, com 3 casas e enormes; nomes de relatório com `../`; busca com `%` e `' OR 1=1--`; HTML no nome e na referência.
 - **CORS:** só a origem configurada recebe permissão.
 - **Banco:** com o login da API, `UPDATE` e `DELETE` em lançamentos e partidas, e `ALTER TABLE`, negados. O login do Keycloak não abre os outros bancos.
+
+---
+
+## Adendo — Revisão do deploy, antes da sessão na AWS
+
+**Data:** 2026-12-29. **Escopo:** `infra/aws`, as mudanças em `infra/bootstrap`, o workflow `aws-deploy.yml` e as CAs do RDS nas imagens. Nada foi criado na conta. A revisão é do próprio autor, sem segunda pessoa.
+
+**Como foi conferido**
+- `terraform apply` e `destroy` completos num emulador (Floci), com os 77 recursos;
+- `terraform plan` contra a conta real, só leitura: 77 a criar, sem erro nem aviso;
+- cada chamada que o Terraform fez no emulador, simulada contra as duas roles reais (`iam simulate-principal-policy`);
+- o sistema com TLS verificado no banco e no broker, com uma CA de teste.
+
+**Problemas encontrados e corrigidos**
+
+| Problema | Efeito na sessão | Correção | Prova |
+|---|---|---|---|
+| A role de deploy não podia criar as funções do CloudFront: a ação não aceita limite por nome | O `deploy` falharia | Permitida só com a tag do projeto | Simulação: com a tag, permitido; com outra ou sem tag, negado |
+| A role da salvaguarda não podia listar as versões de um segredo | A destruição automática falharia, e os recursos continuariam gerando custo | Permissão acrescentada | Simulação: permitido; ler o segredo continua negado |
+| `terraform destroy` mostra o ID interno das roles, de onde se calcula o ID da conta (BUG-019) | Vazamento no log público | O plano é salvo sem ser mostrado e depois aplicado | Emulador: 3 ocorrências antes, 0 depois |
+| Uma consulta recusada na conferência final contava como "nada sobrou" | Custo escondido | O script falha quando a consulta falha | Testado com um broker esquecido e com uma consulta recusada |
+| Se a AWS devolvesse o tipo do broker em maiúsculas, um segundo `apply` recriaria o broker | Cerca de 20 minutos perdidos | A diferença é ignorada | Emulador: segundo `plan` sem mudanças |
+| O worker também lista o bucket, e o plano só previa gravar | O relatório falharia | `s3:ListBucket` na role do worker | Leitura do código (`S3ReportStore`) |
+
+**TLS:** com a CA certa, o `db-init`, os migrators, as duas APIs e o Keycloak conectaram. Com as CAs do RDS, que não assinaram aquele servidor, todos recusaram a conexão.
+
+**Limites aceitos:** HTTP entre o CloudFront e o load balancer, sem domínio próprio; a senha do broker e o cabeçalho da origem no estado; tarefas com endereço público, para dispensar o NAT, mas sem porta aberta para a internet.
+
+**O que só a sessão prova:** as permissões com os serviços reais, o tempo de criação, o Keycloak criando as tabelas no `db.t3.micro` e a conexão com o certificado do RDS.

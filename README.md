@@ -565,11 +565,9 @@ As permissões das duas se limitam aos recursos com o prefixo `core-bancario` ou
    rm terraform.tfstate*
    ```
 
-4. No GitHub, crie os environments `aws` (com aprovação obrigatória, para as branches `main` e `ci/aws-*`) e `aws-teardown` (com espera de 240 minutos, só para a `main`, que recebe código apenas por PR) e grave os segredos com as saídas do Terraform: `TF_STATE_BUCKET` (`state_bucket`) nos dois, `AWS_DEPLOY_ROLE_ARN` (`deploy_role_arn`) e `AWS_DEPLOY_ROLE_ID` (`deploy_role_id`) no `aws` e `AWS_TEARDOWN_ROLE_ARN` (`teardown_role_arn`) no `aws-teardown`.
+4. No GitHub, crie os environments `aws` (com aprovação obrigatória, para as branches `main` e `ci/aws-*`) e `aws-teardown` (com espera de 240 minutos, só para a `main`, que recebe código apenas por PR) e grave os segredos com as saídas do Terraform: `TF_STATE_BUCKET` (`state_bucket`) nos dois, `AWS_DEPLOY_ROLE_ARN` (`deploy_role_arn`) e `AWS_DEPLOY_ROLE_ID` (`deploy_role_id`) no `aws` e `AWS_TEARDOWN_ROLE_ARN` (`teardown_role_arn`) e `AWS_TEARDOWN_ROLE_ID` (`teardown_role_id`) no `aws-teardown`.
 
 5. Em outro repositório, troque o `github_subject` do [`github-oidc.tf`](infra/bootstrap/github-oidc.tf) antes de aplicar. O valor vem de `gh api repos/<dono>/<repositório>/actions/oidc/customization/sub`.
-
-O workflow [`aws-deploy.yml`](.github/workflows/aws-deploy.yml) é disparado à mão. Por enquanto ele só assume a role e mostra a identidade, com o ID da conta mascarado. O ID interno da role também é mascarado, porque o número da conta pode ser calculado a partir dele.
 
 ### Ensaio local do deploy
 
@@ -593,6 +591,37 @@ cd frontend && npm run aws-smoke
 ```
 
 O `aws-smoke` só lê: abre as quatro telas com o login do supervisor, grava as imagens em `frontend/test-results/aws-smoke-screens` e confere os prefixos, os cabeçalhos de segurança e o que o Keycloak deixa público. Para apagar tudo, use os mesmos dois arquivos com `down -v`.
+
+### Sessão na AWS
+
+O Terraform de [`infra/aws`](infra/aws) cria o sistema inteiro para uma sessão de poucas horas, e o workflow [`aws-deploy.yml`](.github/workflows/aws-deploy.yml), disparado à mão, faz o resto:
+
+| Parte | Na AWS |
+|---|---|
+| Endereço público, com HTTPS | CloudFront: a página na raiz, as APIs em `/api` e o login em `/auth` |
+| Página | S3, que só o CloudFront lê |
+| APIs, conciliação e Keycloak | ECS Fargate, atrás de um load balancer que só aceita o CloudFront |
+| Criação dos bancos, migrations e relatório | Tarefas do ECS que rodam uma vez e terminam |
+| Banco | RDS SQL Server 2025 Express, numa sub-rede sem saída para a internet |
+| Mensageria | Amazon MQ com RabbitMQ 4.3, na mesma situação |
+| Relatórios | S3 |
+| Senhas | Secrets Manager, geradas a cada sessão |
+
+1. **`deploy`** espera uma aprovação, constrói as imagens, cria a infraestrutura, prepara os bancos, carrega os mesmos dados do ensaio, publica a página e abre as quatro telas com o `aws-smoke`. As imagens das telas ficam como artefato do run.
+2. **`teardown-safety`** roda sozinho quatro horas depois, mesmo que o `deploy` tenha falhado, e apaga tudo. Só vale para runs da `main`.
+3. **`destroy`** faz o mesmo antes disso. Os dois usam o [`destroy.sh`](infra/aws/destroy.sh), que no fim consulta cada serviço e falha se sobrar algo que gera custo.
+
+Antes de um segundo `deploy`, cancele o run do primeiro, senão a salvaguarda dele apaga a sessão nova. Um run cancelado perde a salvaguarda: se ele já tinha criado algo, dispare o `destroy`.
+
+Pelos preços de tabela, a sessão custa cerca de US$ 0,31 por hora. O broker é quase metade disso.
+
+**Segurança**
+- As senhas vão direto para o Secrets Manager, sem passar pelo estado nem pelo plano do Terraform. As exceções são a do broker, que o provider não aceita de outra forma, e o cabeçalho secreto entre o CloudFront e o load balancer. As duas mudam a cada sessão, e as versões antigas do estado expiram em 7 dias.
+- As conexões com o banco conferem o certificado do RDS. As CAs estão em [`certs/`](certs) e entram nas imagens.
+- Do Keycloak, só o realm `core-banking` é público. O console de administração e o realm `master` respondem `403`, e nenhum administrador é criado.
+- O log do workflow é público, porque o repositório é. O ID da conta, os IDs das roles e as senhas são mascarados, e o plano do Terraform não é mostrado.
+
+**Limite conhecido:** entre o CloudFront e o load balancer, o tráfego vai em HTTP, porque um certificado exigiria um domínio próprio. Por isso o ambiente só recebe dados fictícios e senhas descartáveis.
 
 ## Regras de negócio e códigos de erro
 
@@ -717,6 +746,8 @@ keycloak/                      imagem do Keycloak e o realm de demonstração
 scripts/                       verificação do CI: imagens e Actions fixadas
 openapi/                       contrato das duas APIs, gerado no build e conferido no CI
 infra/bootstrap/               Terraform da conta AWS: orçamento, estado, ECR e acesso do GitHub Actions
+infra/aws/                     Terraform de uma sessão na AWS, e os scripts que o workflow usa
+certs/                         CAs do Amazon RDS, incluídas nas imagens que acessam o banco
 docs/adr/                      decisões de arquitetura
 docs/auditoria/                auditorias técnicas
 ```
