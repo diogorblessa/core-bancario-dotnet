@@ -24,7 +24,7 @@ services:
 
   # Amazon MQ: RabbitMQ 4.3.
   rabbitmq:
-    image: rabbitmq:4.3.9-management@sha256:4dd5091df47a8845d0f25425ffed8597a19921d60921d262709cead0405167f0
+    image: rabbitmq:4.4.1-management@sha256:73dca939cbad888a3111f3db20800f1d30d6c66cae55339423bbfa4e7a425fb7
     ports: !reset []
 
   floci:
