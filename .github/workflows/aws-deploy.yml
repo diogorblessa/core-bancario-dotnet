@@ -168,7 +168,7 @@ jobs:
         with:
           global-json-file: global.json
 
-      # The same data as the rehearsal (README): the portfolio, one statement with three divergences and one report.
+      # The same data as the rehearsal (docs/aws/README.md): the portfolio, one statement with three divergences and one report.
       - name: Load the data
         env:
           COREBANKING_CLIENT_SECRET: ${{ steps.passwords.outputs.operations }}
