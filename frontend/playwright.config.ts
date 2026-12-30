@@ -3,6 +3,8 @@ import { defineConfig, devices } from "@playwright/test"
 /** Browser tests against the real system, in the isolated compose (docker-compose.e2e.yml at the repository root). */
 export default defineConfig({
   testDir: "e2e",
+  // It has its own configuration: playwright.aws-smoke.config.ts.
+  testIgnore: "aws-smoke.spec.ts",
   globalSetup: "./e2e/global-setup.ts",
   // One at a time: the tests share one database.
   workers: 1,

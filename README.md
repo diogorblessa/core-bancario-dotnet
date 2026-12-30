@@ -571,6 +571,29 @@ As permissões das duas se limitam aos recursos com o prefixo `core-bancario` ou
 
 O workflow [`aws-deploy.yml`](.github/workflows/aws-deploy.yml) é disparado à mão. Por enquanto ele só assume a role e mostra a identidade, com o ID da conta mascarado. O ID interno da role também é mascarado, porque o número da conta pode ser calculado a partir dele.
 
+### Ensaio local do deploy
+
+O [`docker-compose.aws-rehearsal.yml`](docker-compose.aws-rehearsal.yml) roda o sistema na máquina como ele vai rodar na AWS, sem conta e sem custo: SQL Server 2025 Express e RabbitMQ 4.3, as versões oferecidas lá, e um endereço só, `http://localhost:24000`. O nginx faz o papel do CloudFront: a página na raiz, as APIs em `/api/ledger` e `/api/reconciliation` e o Keycloak em `/auth`, só com o que o login usa. O console de administração e o realm `master` respondem `403`.
+
+É outro projeto do compose, com volumes próprios, então não toca nos dados do dia a dia:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.aws-rehearsal.yml up -d --build --wait
+
+export COREBANKING_CLIENT_SECRET=operations-dev-secret-2026
+url=http://localhost:24000
+token_url=$url/auth/realms/core-banking/protocol/openid-connect/token
+dotnet run --project tools/CoreBanking.PortfolioSeeder -- --base-url $url/api/ledger --token-url $token_url
+dotnet run --project tools/CoreBanking.StatementGenerator -- --api $url/api/ledger --token-url $token_url --date 2026-01-01 --drop 1 --mismatch 1 --extra 1 --output extrato.csv
+token=$(curl -s -d grant_type=client_credentials -d client_id=core-banking-operations -d client_secret=$COREBANKING_CLIENT_SECRET $token_url | jq -r .access_token)
+curl -H "Authorization: Bearer $token" -F date=2026-01-01 -F file=@extrato.csv $url/api/reconciliation/statements
+docker compose -f docker-compose.yml -f docker-compose.aws-rehearsal.yml run --rm regulatory-worker --reference-date 2026-10-31
+
+cd frontend && npm run aws-smoke
+```
+
+O `aws-smoke` só lê: abre as quatro telas com o login do supervisor, grava as imagens em `frontend/test-results/aws-smoke-screens` e confere os prefixos, os cabeçalhos de segurança e o que o Keycloak deixa público. Para apagar tudo, use os mesmos dois arquivos com `down -v`.
+
 ## Regras de negócio e códigos de erro
 
 - **Partidas dobradas:** todo lançamento tem ao menos duas partidas e a soma dos débitos é igual à dos créditos. Um depósito debita a conta de liquidação (`1.1.2`, ativo) e credita a conta do cliente (`4.1.1.NNNNNN`, passivo).

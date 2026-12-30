@@ -12,7 +12,8 @@
     "test": "vitest run",
     "generate:api": "openapi-typescript ../openapi/CoreBanking.Api.json -o src/api/generated/core-banking-api.ts && openapi-typescript ../openapi/CoreBanking.Reconciliation.Service.json -o src/api/generated/reconciliation-service.ts",
     "check:api": "npm run generate:api && git diff --exit-code src/api/generated",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "aws-smoke": "playwright test -c playwright.aws-smoke.config.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

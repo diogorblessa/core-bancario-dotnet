@@ -2,6 +2,8 @@
 # only starts the server. The same image runs in the compose and elsewhere: addresses and secrets come from the
 # environment, including the ${...} placeholders of the realm file.
 FROM quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+# The path Keycloak answers under is a build option too: /auth where one address serves the whole system.
+ARG KC_HTTP_RELATIVE_PATH=/
 RUN /opt/keycloak/bin/kc.sh build --db=mssql --health-enabled=true
 COPY core-banking-realm.json /opt/keycloak/data/import/
 # By default only the failed logins reach the log. With this, the successful ones and the changes made by an admin too.
