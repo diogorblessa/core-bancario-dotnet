@@ -59,6 +59,9 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    outputs:
+      url: ${{ steps.infrastructure.outputs.url }}
+      supervisor: ${{ steps.passwords.outputs.supervisor }}
     steps:
       # The unique id of a role (AROA...) encodes the account id.
       - name: Mask the role id
@@ -106,6 +109,7 @@ jobs:
           terraform_wrapper: false
 
       - name: Create the infrastructure
+        id: infrastructure
         working-directory: infra/aws
         env:
           STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
@@ -120,6 +124,7 @@ jobs:
             echo "WEB_BUCKET=$(terraform output -raw web_bucket)"
             echo "TASK_NETWORK=$(terraform output -raw task_network)"
           } >> "$GITHUB_ENV"
+          echo "url=$(terraform output -raw url)" >> "$GITHUB_OUTPUT"
 
       - name: Prepare the databases
         run: |
@@ -142,10 +147,16 @@ jobs:
 
       - name: Read the passwords of the demonstration
         id: passwords
+        env:
+          SCREENS_KEY: ${{ secrets.SCREENS_KEY }}
         run: |
+          test -n "$SCREENS_KEY"
           passwords=$(aws secretsmanager get-secret-value --secret-id core-bancario/passwords --query SecretString --output text)
           jq -r '.[] | "::add-mask::" + .' <<< "$passwords"
-          jq -r '"operations=" + .["operations-client"], "ana=" + .["ana-lima"], "bruno=" + .["bruno-costa"]' <<< "$passwords" >> "$GITHUB_OUTPUT"
+          jq -r '"operations=" + .["operations-client"]' <<< "$passwords" >> "$GITHUB_OUTPUT"
+          # GitHub does not pass a masked value to another job, so the one the screens job needs goes encrypted.
+          supervisor=$(jq -rj '.["bruno-costa"]' <<< "$passwords" | openssl enc -aes-256-cbc -pbkdf2 -a -A -pass env:SCREENS_KEY)
+          echo "supervisor=$supervisor" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -189,36 +200,48 @@ jobs:
           invalidation=$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*" --query Invalidation.Id --output text)
           aws cloudfront wait invalidation-completed --distribution-id "$DISTRIBUTION_ID" --id "$invalidation"
 
+      - name: Summary
+        run: echo "$URL is up, until the destroy or for four hours." >> "$GITHUB_STEP_SUMMARY"
+
+  # Without access to AWS, like the page job: npm and the browser run code of others. Its only secrets are the password of
+  # a demonstration user, which lasts as long as the session, and the key that decrypts it.
+  screens:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
 
-      # In this job because GitHub does not pass a masked password to another one. So npm gets neither the credentials,
-      # emptied here, nor the scripts of the packages.
+      - name: Decrypt the password
+        env:
+          SCREENS_KEY: ${{ secrets.SCREENS_KEY }}
+          SUPERVISOR: ${{ needs.deploy.outputs.supervisor }}
+        run: |
+          password=$(openssl enc -d -aes-256-cbc -pbkdf2 -a -A -pass env:SCREENS_KEY <<< "$SUPERVISOR")
+          echo "::add-mask::$password"
+          echo "BRUNO_COSTA_PASSWORD=$password" >> "$GITHUB_ENV"
+
       - name: Check the screens
         working-directory: frontend
         env:
-          AWS_ACCESS_KEY_ID: ""
-          AWS_SECRET_ACCESS_KEY: ""
-          AWS_SESSION_TOKEN: ""
-          AWS_SMOKE_BASE_URL: ${{ env.URL }}
-          ANA_LIMA_PASSWORD: ${{ steps.passwords.outputs.ana }}
-          BRUNO_COSTA_PASSWORD: ${{ steps.passwords.outputs.bruno }}
+          AWS_SMOKE_BASE_URL: ${{ needs.deploy.outputs.url }}
         run: |
-          npm ci --ignore-scripts
+          npm ci
           npx playwright install --with-deps chromium
           npm run aws-smoke
 
-      # Only the screenshots: anything else Playwright writes could carry a password.
+      # Only the screenshots: anything else Playwright writes could carry the password.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: screens
           path: frontend/test-results/aws-smoke-screens
           if-no-files-found: ignore
-
-      - name: Summary
-        run: echo "$URL is up, until the destroy or for four hours." >> "$GITHUB_STEP_SUMMARY"
 
   # Also after a deploy that failed halfway: what it created costs money too. The environment holds it for 240 minutes.
   teardown-safety:

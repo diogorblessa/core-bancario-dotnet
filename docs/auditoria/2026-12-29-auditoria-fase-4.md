@@ -212,7 +212,7 @@ Na stack isolada, com tokens reais:
 | `terraform destroy` mostra o ID interno das roles, de onde se calcula o ID da conta (BUG-019) | Vazamento no log público | O plano é salvo sem ser mostrado e depois aplicado | Emulador: 3 ocorrências antes, 0 depois |
 | Uma consulta recusada na conferência final contava como "nada sobrou" | Custo escondido | O script falha quando a consulta falha | Testado com um broker esquecido e com uma consulta recusada |
 | Se a AWS devolvesse o tipo do broker em maiúsculas, um segundo `apply` recriaria o broker | Cerca de 20 minutos perdidos | A diferença é ignorada | Emulador: segundo `plan` sem mudanças |
-| O `npm ci` rodava no job com a credencial da AWS | Um pacote npm malicioso poderia usá-la | A página é construída num job sem credencial. O teste das telas recebe as variáveis vazias e não roda scripts de pacotes, mas continua na mesma máquina | `actionlint`; conferir no primeiro run |
+| O `npm ci` rodava no job com a credencial da AWS | Um pacote npm malicioso poderia usá-la | A construção da página e o teste das telas rodam em jobs sem acesso à AWS. O teste recebe cifrada a senha de um usuário de demonstração | `actionlint`; conferir no primeiro run |
 | O worker também lista o bucket, e o plano só previa gravar | O relatório falharia | `s3:ListBucket` na role do worker | Leitura do código (`S3ReportStore`) |
 
 **TLS:** com a CA certa, o `db-init`, os migrators, as duas APIs e o Keycloak conectaram. Com as CAs do RDS, que não assinaram aquele servidor, todos recusaram a conexão.

@@ -565,7 +565,7 @@ As permissões das duas se limitam aos recursos com o prefixo `core-bancario` ou
    rm terraform.tfstate*
    ```
 
-4. No GitHub, crie os environments `aws` (com aprovação obrigatória, para as branches `main` e `ci/aws-*`) e `aws-teardown` (com espera de 240 minutos, só para a `main`, que recebe código apenas por PR) e grave os segredos com as saídas do Terraform: `TF_STATE_BUCKET` (`state_bucket`) nos dois, `AWS_DEPLOY_ROLE_ARN` (`deploy_role_arn`) e `AWS_DEPLOY_ROLE_ID` (`deploy_role_id`) no `aws` e `AWS_TEARDOWN_ROLE_ARN` (`teardown_role_arn`) e `AWS_TEARDOWN_ROLE_ID` (`teardown_role_id`) no `aws-teardown`.
+4. No GitHub, crie os environments `aws` (com aprovação obrigatória, para as branches `main` e `ci/aws-*`) e `aws-teardown` (com espera de 240 minutos, só para a `main`, que recebe código apenas por PR) e grave os segredos com as saídas do Terraform: `TF_STATE_BUCKET` (`state_bucket`) nos dois, `AWS_DEPLOY_ROLE_ARN` (`deploy_role_arn`) e `AWS_DEPLOY_ROLE_ID` (`deploy_role_id`) no `aws` e `AWS_TEARDOWN_ROLE_ARN` (`teardown_role_arn`) e `AWS_TEARDOWN_ROLE_ID` (`teardown_role_id`) no `aws-teardown`. No repositório, fora dos environments, grave `SCREENS_KEY` com um valor aleatório (`openssl rand -hex 32`): ele cifra a senha de demonstração que passa do deploy para o teste das telas.
 
 5. Em outro repositório, troque o `github_subject` do [`github-oidc.tf`](infra/bootstrap/github-oidc.tf) antes de aplicar. O valor vem de `gh api repos/<dono>/<repositório>/actions/oidc/customization/sub`.
 
