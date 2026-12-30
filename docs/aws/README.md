@@ -74,7 +74,7 @@ O `aws-smoke` só lê: abre as quatro telas com o login do supervisor, grava as 
 
 ## Sessão na AWS
 
-![Mapa da sessão na AWS: CloudFront na frente, load balancer interno, ECS Fargate, RDS e Amazon MQ em sub-redes privadas](../architecture/aws.png)
+![Mapa da sessão na AWS: CloudFront na frente, load balancer interno, RDS e Amazon MQ em sub-redes privadas, e ECS Fargate em sub-redes públicas](../architecture/aws.png)
 
 O Terraform de [`infra/aws`](../../infra/aws) cria o sistema inteiro para uma sessão de poucas horas, e o workflow [`aws-deploy.yml`](../../.github/workflows/aws-deploy.yml), disparado à mão, faz o resto:
 

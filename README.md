@@ -4,6 +4,10 @@
 
 Um mini core bancário: registra depósitos, saques, transferências e empréstimos com contabilidade de partidas dobradas, compara os lançamentos com o extrato do banco e gera um relatório de crédito no estilo do que um banco envia ao regulador. É um projeto de portfólio, com backend em .NET, telas em React e deploy na AWS.
 
+**Explicação em vídeo (8 min):** o caminho de um depósito pelo sistema, da contabilidade à AWS. O player começa sem som.
+
+https://github.com/user-attachments/assets/9ea3aac0-236c-4dee-a6e6-1fc40d163caf
+
 ![Tela de conciliação aberta num endereço da AWS: três divergências do dia, com o detalhe de um depósito em que o extrato tem R$ 1,00 a mais que o razão](docs/aws/conciliacao.png)
 
 *A tela de conciliação, rodando na AWS. O sistema achou três divergências entre a contabilidade e o extrato, e explica a selecionada: o extrato tem R$ 1,00 a mais.*
@@ -96,7 +100,7 @@ Relatórios completos: [fase 1](docs/auditoria/2026-12-07-auditoria-fase-1.md), 
 
 O sistema foi para a AWS em 30/12/2026, numa sessão de poucas horas: criado, testado e apagado pelo GitHub Actions, com Terraform.
 
-![Mapa da sessão na AWS: CloudFront na frente, load balancer interno, ECS Fargate, RDS e Amazon MQ em sub-redes privadas](docs/architecture/aws.png)
+![Mapa da sessão na AWS: CloudFront na frente, load balancer interno, RDS e Amazon MQ em sub-redes privadas, e ECS Fargate em sub-redes públicas](docs/architecture/aws.png)
 
 - **Uma entrada só:** O banco e a mensageria ficam em sub-redes sem saída para a internet, e o load balancer não tem endereço público.
 - **Sem chave guardada:** O GitHub Actions entra na conta por OIDC, com aprovação manual. As senhas são geradas a cada sessão.
