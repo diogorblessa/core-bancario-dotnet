@@ -19,7 +19,7 @@ resource "aws_s3_bucket_versioning" "state" {
   depends_on = [aws_budgets_budget.monthly]
 }
 
-# The state of the deploy has two passwords (see teardown-role.tf), so its old versions do not stay forever.
+# The state of the deploy has the broker's password, so its old versions do not stay forever.
 resource "aws_s3_bucket_lifecycle_configuration" "state" {
   bucket = aws_s3_bucket.state.id
 

@@ -159,8 +159,12 @@ data "aws_iam_policy_document" "deploy_network" {
   }
 
   statement {
-    sid       = "CreateTaggedDistribution"
-    actions   = ["cloudfront:CreateDistribution", "cloudfront:CreateFunction"]
+    sid = "CreateTaggedDistribution"
+    actions = [
+      "cloudfront:CreateDistribution",
+      "cloudfront:CreateFunction",
+      "cloudfront:CreateVpcOrigin",
+    ]
     resources = ["*"]
 
     condition {
@@ -170,13 +174,15 @@ data "aws_iam_policy_document" "deploy_network" {
     }
   }
 
-  # Creating a distribution with tags is also authorized as TagResource, on an ARN that ends in a literal asterisk,
+  # Creating a distribution or a VPC origin with tags is also authorized as TagResource, on an ARN that ends in a literal asterisk,
   # because the id does not exist yet. "&{*}" matches only that asterisk: with "*", the role could tag any existing
   # distribution and so bring it inside the limit below.
   statement {
-    sid       = "TagDistributionOnCreate"
-    actions   = ["cloudfront:TagResource"]
-    resources = ["arn:aws:cloudfront::${local.account_id}:distribution/&{*}"]
+    sid     = "TagDistributionOnCreate"
+    actions = ["cloudfront:TagResource"]
+    resources = [for type in ["distribution", "vpcorigin"] :
+      "arn:aws:cloudfront::${local.account_id}:${type}/&{*}"
+    ]
 
     condition {
       test     = "StringEquals"
@@ -190,9 +196,13 @@ data "aws_iam_policy_document" "deploy_network" {
     actions = [
       "cloudfront:CreateInvalidation",
       "cloudfront:DeleteDistribution",
+      "cloudfront:DeleteVpcOrigin",
       "cloudfront:UpdateDistribution",
+      "cloudfront:UpdateVpcOrigin",
     ]
-    resources = ["arn:aws:cloudfront::${local.account_id}:distribution/*"]
+    resources = [for type in ["distribution", "vpcorigin"] :
+      "arn:aws:cloudfront::${local.account_id}:${type}/*"
+    ]
 
     condition {
       test     = "StringEquals"
@@ -412,6 +422,7 @@ data "aws_iam_policy_document" "deploy_delivery" {
         "elasticloadbalancing.amazonaws.com",
         "mq.amazonaws.com",
         "rds.amazonaws.com",
+        "vpcorigin.cloudfront.amazonaws.com",
       ]
     }
   }
