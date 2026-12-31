@@ -93,7 +93,8 @@ jobs:
           expect 401 '"code":"auth.unauthenticated"' "http://localhost:8082/reconciliations?date=2026-01-02"
           expect 404 '"code":"statement.not_found"' -H "Authorization: Bearer $token" "http://localhost:8082/reconciliations?date=2026-01-02"
 
-      # A request with a known trace id must reach Tempo, read through Grafana. The API sends its spans every 5 seconds.
+      # A request with a known trace id must reach Tempo, and its log line must reach Loki with that id, both read
+      # through Grafana. The API sends them every 5 seconds.
       - name: Observability smoke test
         run: |
           token=$(curl --fail --silent --show-error \
@@ -104,13 +105,16 @@ jobs:
             -H "traceparent: 00-$trace_id-$(openssl rand -hex 8)-01" http://localhost:8080/periods/2026-01
           for _ in $(seq 1 30); do
             trace=$(curl --silent --show-error "http://localhost:3001/api/datasources/proxy/uid/tempo/api/traces/$trace_id" || true)
-            if grep --quiet --fixed-strings core-banking-api <<< "$trace"; then
-              echo "Trace $trace_id found."
+            logs=$(curl --silent --show-error --get http://localhost:3001/api/datasources/proxy/uid/loki/loki/api/v1/query_range \
+              --data-urlencode "query={service_name=\"core-banking-api\"} | trace_id=\"$trace_id\"" || true)
+            if grep --quiet --fixed-strings core-banking-api <<< "$trace" \
+              && grep --quiet --fixed-strings "/periods/2026-01 answered 200" <<< "$logs"; then
+              echo "Trace $trace_id and its log line found."
               exit 0
             fi
             sleep 2
           done
-          echo "Trace $trace_id did not reach Tempo. Last answer: $trace"
+          echo "Trace $trace_id is not complete in Grafana. Last answers: Tempo: $trace Loki: $logs"
           exit 1
 
       - name: Compose logs

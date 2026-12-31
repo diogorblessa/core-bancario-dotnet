@@ -24,7 +24,13 @@ public static class ObservabilityExtensions
                     options.Filter = context => !context.Request.Path.StartsWithSegments("/health"))
                 .AddSqlClientInstrumentation()
                 // The modules' own spans, and the ones RabbitMQ.Client creates for each publish and each delivery.
-                .AddSource("CoreBanking.*", "RabbitMQ.Client.Publisher", "RabbitMQ.Client.Subscriber"));
+                .AddSource("CoreBanking.*", "RabbitMQ.Client.Publisher", "RabbitMQ.Client.Subscriber"))
+            // Another destination for the same lines: the console keeps its own. The scopes carry the Idempotency-Key.
+            .WithLogging(configureBuilder: null, configureOptions: logs =>
+            {
+                logs.IncludeScopes = true;
+                logs.IncludeFormattedMessage = true;
+            });
 
         // The standard OpenTelemetry variable. Without it nothing is sent, but the spans still exist, so the logs carry
         // the same TraceId from the request to the consumer.
