@@ -28,6 +28,9 @@ x-cors: &cors
 services:
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901
+    # This image sometimes crashes while it starts (https://github.com/microsoft/mssql-docker/issues/974). Without the
+    # restart, everything that waits for the database would give up. Microsoft announced the fix for CU12.
+    restart: on-failure:3
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_PID: Developer

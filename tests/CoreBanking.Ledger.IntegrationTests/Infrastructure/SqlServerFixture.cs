@@ -23,8 +23,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
     // The init script creates both databases. Here the reconciliation's stays empty: only the permission tests look at it.
     public const string ReconciliationDatabase = "CoreBankingReconciliationTests";
 
-    private readonly MsSqlContainer _container =
-        new MsSqlBuilder("mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901").Build();
+    private MsSqlContainer? _container;
 
     private ServiceProvider? _services;
 
@@ -32,7 +31,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        await _container.StartAsync();
+        _container = await SqlServerContainer.StartAsync();
         await DatabaseInitScript.RunAsync(
             AdminConnectionString, TestLogins.ScriptVariables(LedgerDatabase, ReconciliationDatabase), CancellationToken.None);
 
@@ -60,7 +59,8 @@ public sealed class SqlServerFixture : IAsyncLifetime
     }
 
     // sa, on master: for the init script and for checks across databases.
-    public string AdminConnectionString => _container.GetConnectionString();
+    public string AdminConnectionString =>
+        (_container ?? throw new InvalidOperationException("Fixture not initialized.")).GetConnectionString();
 
     // The login the API connects with (DEBT-007).
     public string ApiConnectionString =>
@@ -103,6 +103,9 @@ public sealed class SqlServerFixture : IAsyncLifetime
             await _services.DisposeAsync();
         }
 
-        await _container.DisposeAsync();
+        if (_container is not null)
+        {
+            await _container.DisposeAsync();
+        }
     }
 }
