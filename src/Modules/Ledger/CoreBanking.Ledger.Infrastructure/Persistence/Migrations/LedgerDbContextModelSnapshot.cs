@@ -304,6 +304,11 @@ namespace CoreBanking.Ledger.Infrastructure.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Sequence"));
 
+                    b.Property<string>("TraceParent")
+                        .HasMaxLength(55)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(55)");
+
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasMaxLength(200)

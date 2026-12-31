@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using CoreBanking.Ledger.Application.Abstractions;
 using CoreBanking.Ledger.Contracts.Events;
 using CoreBanking.Ledger.Domain;
@@ -59,14 +61,19 @@ internal sealed class EfUnitOfWork(LedgerDbContext db) : IUnitOfWork
             .Select(a => new { a.Id, a.Code })
             .ToDictionaryAsync(a => a.Id, a => a.Code, ct);
 
+        // Only the W3C format fits the column and can be read back by the relay.
+        var traceParent = Activity.Current is { IdFormat: ActivityIdFormat.W3C } request ? request.Id : null;
+
         foreach (var entry in newEntries)
         {
             var lines = entry.Postings
                 .Select(p => new PostedLine(p.AccountId, accountCodes[p.AccountId], p.Side.ToString(), p.Amount.Amount))
                 .ToList();
 
-            db.OutboxMessages.Add(OutboxMessage.From(new JournalEntryPosted(
-                entry.Id, entry.BookingDate, entry.RecordedAt, entry.ExternalReference, entry.ReversalOf, lines)));
+            db.OutboxMessages.Add(OutboxMessage.From(
+                new JournalEntryPosted(
+                    entry.Id, entry.BookingDate, entry.RecordedAt, entry.ExternalReference, entry.ReversalOf, lines),
+                traceParent));
         }
     }
 

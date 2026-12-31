@@ -9,6 +9,9 @@ public sealed class OutboxMessage
 {
     public const int MaxLastErrorLength = 2000;
 
+    // The exact size of a W3C traceparent: 00-<32 hex>-<16 hex>-<2 hex>.
+    public const int TraceParentLength = 55;
+
     public Guid Id { get; private set; }
 
     public string Type { get; private set; } = string.Empty;
@@ -26,17 +29,21 @@ public sealed class OutboxMessage
 
     public string? LastError { get; private set; }
 
+    // The trace of the request that caused the event, so the relay can continue it. Null: there was none.
+    public string? TraceParent { get; private set; }
+
     // Used by EF Core to materialize messages from the database.
     private OutboxMessage()
     {
     }
 
-    public static OutboxMessage From(JournalEntryPosted posted) => new()
+    public static OutboxMessage From(JournalEntryPosted posted, string? traceParent = null) => new()
     {
         Id = Guid.NewGuid(),
         Type = JournalEntryPosted.EventType,
         Payload = JsonSerializer.Serialize(posted, JsonSerializerOptions.Web),
         OccurredAt = posted.RecordedAt,
+        TraceParent = traceParent,
     };
 
     // Called only after the broker confirms the message.
