@@ -19,6 +19,7 @@ internal sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outb
 
         builder.Property(m => m.Sequence).UseIdentityColumn();
         builder.Property(m => m.LastError).HasMaxLength(OutboxMessage.MaxLastErrorLength);
+        builder.Property(m => m.TraceParent).HasMaxLength(OutboxMessage.TraceParentLength).IsUnicode(false);
 
         // Only pending messages are indexed, so the publisher's scan stays small however large the table grows.
         builder.HasIndex(m => m.Sequence)

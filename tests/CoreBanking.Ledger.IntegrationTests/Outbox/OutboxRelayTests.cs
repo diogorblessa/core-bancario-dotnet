@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 
@@ -7,12 +9,14 @@ using CoreBanking.Ledger.Infrastructure;
 using CoreBanking.Ledger.Infrastructure.Outbox;
 using CoreBanking.Ledger.Infrastructure.Persistence;
 using CoreBanking.Ledger.IntegrationTests.Infrastructure;
+using CoreBanking.Testing.Observability;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using RabbitMQ.Client;
@@ -170,6 +174,173 @@ public sealed class OutboxRelayTests(SqlServerFixture sqlServer, RabbitMqFixture
         Assert.NotNull((await OutboxMessageForAsync(entryId, ct)).ProcessedAt);
     }
 
+    // The request ended before the relay runs, so only the outbox row can lead from one to the other.
+    [Fact]
+    public async Task PendingMessage_IsPublishedInTheTraceOfItsRequest()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var spans = RecordSpans();
+        await using var connection = await rabbitMq.ConnectAsync(ct);
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
+        var queue = await BindQueueAsync(channel, ct);
+        await using var relay = CreateRelay(rabbitMq.ConnectionString);
+        await DrainAsync(relay, ct);
+
+        var (entryId, request) = await DepositInRequestAsync(ct);
+        await relay.PublishPendingAsync(ct);
+
+        var outbox = await OutboxMessageForAsync(entryId, ct);
+        Assert.Equal(request.Id, outbox.TraceParent);
+        var relaySpan = Assert.Single(spans.Spans, s => s.Source == OutboxRelay.TelemetryName && s.TraceId == request.TraceId.ToHexString());
+        Assert.Equal(request.SpanId.ToHexString(), relaySpan.ParentSpanId);
+        var publish = Assert.Single(spans.Spans, s => s.Kind == ActivityKind.Producer && s.ParentSpanId == relaySpan.SpanId);
+        var delivered = Assert.Single(await ReadAllAsync(channel, queue, ct), m => m.Properties.MessageId == outbox.Id.ToString());
+        Assert.StartsWith($"00-{publish.TraceId}-{publish.SpanId}-", TraceParentHeader(delivered.Properties), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DepositsInTheSameBatch_StayInTheirOwnTraces()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var spans = RecordSpans();
+        await using var connection = await rabbitMq.ConnectAsync(ct);
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
+        await BindQueueAsync(channel, ct);
+        await using var relay = CreateRelay(rabbitMq.ConnectionString);
+        await DrainAsync(relay, ct);
+
+        var (_, first) = await DepositInRequestAsync(ct);
+        var (_, second) = await DepositInRequestAsync(ct);
+        Assert.Equal(2, await relay.PublishPendingAsync(ct));
+
+        Assert.All([first, second], request =>
+        {
+            var relaySpan = Assert.Single(
+                spans.Spans, s => s.Source == OutboxRelay.TelemetryName && s.TraceId == request.TraceId.ToHexString());
+            Assert.Equal(request.SpanId.ToHexString(), relaySpan.ParentSpanId);
+        });
+    }
+
+    // Rows from before the column, or a value nobody can read: the event goes out all the same, in a trace of its own.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not-a-traceparent")]
+    [InlineData("00-00000000000000000000000000000000-0000000000000000-01")]
+    public async Task UnusableTraceParent_IsPublishedInANewTrace(string? stored)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var spans = RecordSpans();
+        await using var connection = await rabbitMq.ConnectAsync(ct);
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
+        var queue = await BindQueueAsync(channel, ct);
+        await using var relay = CreateRelay(rabbitMq.ConnectionString);
+        await DrainAsync(relay, ct);
+
+        var (entryId, request) = await DepositInRequestAsync(ct);
+        await using (var scope = sqlServer.CreateScope())
+        {
+            await scope.Db.OutboxMessages.Where(m => m.Payload.Contains(entryId.ToString()))
+                .ExecuteUpdateAsync(set => set.SetProperty(m => m.TraceParent, stored), ct);
+        }
+
+        Assert.Equal(1, await relay.PublishPendingAsync(ct));
+
+        var outbox = await OutboxMessageForAsync(entryId, ct);
+        Assert.NotNull(outbox.ProcessedAt);
+        var delivered = Assert.Single(await ReadAllAsync(channel, queue, ct), m => m.Properties.MessageId == outbox.Id.ToString());
+        Assert.True(ActivityContext.TryParse(TraceParentHeader(delivered.Properties), null, out var context));
+        Assert.NotEqual(request.TraceId, context.TraceId);
+        Assert.Single(spans.Spans, s => s.Source == OutboxRelay.TelemetryName && s.TraceId == context.TraceId.ToHexString());
+    }
+
+    [Fact]
+    public async Task DepositWithoutActivity_StoresNoTraceParent()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Activity.Current = null;
+
+        var entryId = (await DepositAsync(1, ct))[0];
+
+        Assert.Null((await OutboxMessageForAsync(entryId, ct)).TraceParent);
+    }
+
+    // The older id format has no fixed size. Stored, it would not fit the column, and the deposit would fail with it.
+    [Fact]
+    public async Task ActivityWithoutW3CId_StoresNoTraceParent()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var request = new Activity("request")
+            .SetIdFormat(ActivityIdFormat.Hierarchical).SetParentId($"|{new string('a', 200)}.").Start();
+        Assert.True(request.Id!.Length > OutboxMessage.TraceParentLength);
+
+        var entryId = (await DepositAsync(1, ct))[0];
+
+        Assert.Null((await OutboxMessageForAsync(entryId, ct)).TraceParent);
+    }
+
+    // The relay looks every second. A span for each look would bury the deposits.
+    [Fact]
+    public async Task NothingPending_StartsNoSpan()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var connection = await rabbitMq.ConnectAsync(ct);
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
+        await BindQueueAsync(channel, ct);
+        await using var relay = CreateRelay(rabbitMq.ConnectionString);
+        await DrainAsync(relay, ct);
+
+        using var spans = RecordSpans();
+        Assert.Equal(0, await relay.PublishPendingAsync(ct));
+
+        Assert.Empty(spans.Spans);
+    }
+
+    // The warning is what someone finds first: its TraceId must lead to the deposit that is stuck.
+    [Fact]
+    public async Task NoQueueBound_FailureIsLoggedInTheTraceOfTheRequest()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var spans = RecordSpans();
+        await using var connection = await rabbitMq.ConnectAsync(ct);
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
+        var queue = await BindQueueAsync(channel, ct);
+        var logger = new TraceIdLogger();
+        await using var relay = CreateRelay(rabbitMq.ConnectionString, logger: logger);
+        await DrainAsync(relay, ct);
+        await channel.QueueDeleteAsync(queue, cancellationToken: ct);
+
+        var (_, request) = await DepositInRequestAsync(ct);
+        Assert.Equal(0, await relay.PublishPendingAsync(ct));
+
+        var traceId = request.TraceId.ToHexString();
+        var line = Assert.Single(logger.Lines);
+        Assert.Contains("not published", line.Message, StringComparison.Ordinal);
+        Assert.Equal(traceId, line.TraceId);
+        Assert.Equal(
+            ActivityStatusCode.Error,
+            Assert.Single(spans.Spans, s => s.Source == OutboxRelay.TelemetryName && s.TraceId == traceId).Status);
+    }
+
+    // The failure comes before any publish, when the relay connects. It is the message at the head that waits.
+    [Fact]
+    public async Task BrokerDown_FailureIsLoggedInTheTraceOfTheRequest()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var spans = RecordSpans();
+        await using var connection = await rabbitMq.ConnectAsync(ct);
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
+        await BindQueueAsync(channel, ct);
+        await using var relay = CreateRelay(rabbitMq.ConnectionString);
+        await DrainAsync(relay, ct);
+        var logger = new TraceIdLogger();
+        await using var relayWithoutBroker = CreateRelay("amqp://guest:guest@127.0.0.1:1", logger: logger);
+
+        var (_, request) = await DepositInRequestAsync(ct);
+        Assert.Equal(0, await relayWithoutBroker.PublishPendingAsync(ct));
+
+        Assert.Equal(request.TraceId.ToHexString(), Assert.Single(logger.Lines).TraceId);
+    }
+
     // A relay inside the in-memory API would publish, or record failures, while these tests run.
     [Fact]
     public void ApiUnderTest_RunsNoCoreBankingHostedService()
@@ -179,13 +350,29 @@ public sealed class OutboxRelayTests(SqlServerFixture sqlServer, RabbitMqFixture
         Assert.DoesNotContain(hosted, s => s.GetType().Assembly.GetName().Name!.StartsWith("CoreBanking.", StringComparison.Ordinal));
     }
 
-    private OutboxRelay CreateRelay(string rabbitMqConnectionString, IServiceScopeFactory? scopes = null) => new(
+    private OutboxRelay CreateRelay(
+        string rabbitMqConnectionString, IServiceScopeFactory? scopes = null, ILogger<OutboxRelay>? logger = null) => new(
         scopes ?? sqlServer.Scopes,
         new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:RabbitMq"] = rabbitMqConnectionString })
             .Build(),
         TimeProvider.System,
-        NullLogger<OutboxRelay>.Instance);
+        logger ?? NullLogger<OutboxRelay>.Instance);
+
+    private static SpanRecorder RecordSpans() =>
+        new(OutboxRelay.TelemetryName, "RabbitMQ.Client.Publisher", "RabbitMQ.Client.Subscriber");
+
+    // RabbitMQ sends header texts as bytes.
+    private static string TraceParentHeader(IReadOnlyBasicProperties properties) =>
+        Encoding.UTF8.GetString((byte[])properties.Headers!["traceparent"]!);
+
+    // A deposit inside an activity, as ASP.NET Core opens for each request. It is over when this returns.
+    private async Task<(Guid EntryId, Activity Request)> DepositInRequestAsync(CancellationToken ct)
+    {
+        using var request = new Activity("request") { ActivityTraceFlags = ActivityTraceFlags.Recorded }.Start();
+
+        return ((await DepositAsync(1, ct))[0], request);
+    }
 
     private static async Task DrainAsync(OutboxRelay relay, CancellationToken ct)
     {
@@ -230,6 +417,23 @@ public sealed class OutboxRelayTests(SqlServerFixture sqlServer, RabbitMqFixture
             .AddLedgerModule(configuration)
             .ConfigureDbContext<LedgerDbContext>(options => options.AddInterceptors(new FailingSaveInterceptor()))
             .BuildServiceProvider(validateScopes: true);
+    }
+
+    // The trace each line was written in, which is what the console and the log exporter put on it.
+    private sealed class TraceIdLogger : ILogger<OutboxRelay>
+    {
+        private readonly ConcurrentQueue<(string Message, string? TraceId)> _lines = new();
+
+        public IReadOnlyCollection<(string Message, string? TraceId)> Lines => _lines;
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            _lines.Enqueue((formatter(state, exception), Activity.Current?.TraceId.ToHexString()));
     }
 
     private sealed class FailingSaveInterceptor : SaveChangesInterceptor

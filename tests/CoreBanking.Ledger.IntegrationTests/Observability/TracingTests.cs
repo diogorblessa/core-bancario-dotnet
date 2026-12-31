@@ -3,8 +3,10 @@ using System.Net;
 using System.Net.Http.Json;
 
 using CoreBanking.Ledger.Application.Abstractions;
+using CoreBanking.Ledger.Application.Postings;
 using CoreBanking.Ledger.Domain;
 using CoreBanking.Ledger.Domain.Customers;
+using CoreBanking.Ledger.Infrastructure.Persistence;
 using CoreBanking.Ledger.IntegrationTests.Api;
 using CoreBanking.Ledger.IntegrationTests.Infrastructure;
 using CoreBanking.Testing.Observability;
@@ -12,6 +14,7 @@ using CoreBanking.Testing.Observability;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CoreBanking.Ledger.IntegrationTests.Observability;
@@ -51,6 +54,28 @@ public sealed class TracingTests : IAsyncDisposable
         var server = await WaitForRequestAsync(traceId, ct);
         Assert.Contains("/deposits", server.Name, StringComparison.Ordinal);
         Assert.Contains(_capture.Spans, s => s.TraceId == traceId && s.Kind == ActivityKind.Client);
+    }
+
+    // Older clients send Request-Id in the place of traceparent, with any format and size. It must not reach the outbox.
+    [Fact]
+    public async Task LegacyRequestIdHeader_DoesNotBreakTheDeposit()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var customer = await _client.CreateCustomerAsync(ct);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/deposits")
+        {
+            Content = JsonContent.Create(new { accountId = customer.AccountId, amount = 10m, externalReference = "EXT-LEGACY" }),
+        };
+        request.Headers.Add("Request-Id", $"|{new string('a', 200)}.");
+
+        var response = await _client.SendAsync(request, ct);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var entryId = (await response.Content.ReadFromJsonAsync<PostingResult>(ct))!.JournalEntryId.ToString();
+        await using var scope = _tracedApi.Services.CreateAsyncScope();
+        var outbox = await scope.ServiceProvider.GetRequiredService<LedgerDbContext>()
+            .OutboxMessages.SingleAsync(m => m.Payload.Contains(entryId), ct);
+        Assert.True(outbox.TraceParent is null or { Length: 55 });
     }
 
     // The compose calls it every 5 seconds: its traces would bury the ones people look for.
