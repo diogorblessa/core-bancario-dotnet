@@ -23,8 +23,7 @@ public sealed class ReconciliationFixture : IAsyncLifetime
 
     public const string ReconciliationDatabase = "CoreBankingReconciliationTests";
 
-    private readonly MsSqlContainer _sqlServer =
-        new MsSqlBuilder("mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901").Build();
+    private MsSqlContainer? _sqlServer;
 
     private readonly RabbitMqContainer _rabbitMq =
         new RabbitMqBuilder("rabbitmq:4.4.2-management@sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5").Build();
@@ -38,11 +37,14 @@ public sealed class ReconciliationFixture : IAsyncLifetime
     public IServiceScopeFactory Scopes => Services.GetRequiredService<IServiceScopeFactory>();
 
     // sa, on master: for the init script and for the tests that create their own database.
-    public string AdminConnectionString => _sqlServer.GetConnectionString();
+    public string AdminConnectionString =>
+        (_sqlServer ?? throw new InvalidOperationException("Fixture not initialized.")).GetConnectionString();
 
     public async ValueTask InitializeAsync()
     {
-        await Task.WhenAll(_sqlServer.StartAsync(), _rabbitMq.StartAsync());
+        var sqlServer = SqlServerContainer.StartAsync();
+        await Task.WhenAll(sqlServer, _rabbitMq.StartAsync());
+        _sqlServer = await sqlServer;
         await DatabaseInitScript.RunAsync(
             AdminConnectionString, TestLogins.ScriptVariables(LedgerDatabase, ReconciliationDatabase), CancellationToken.None);
         await MigrateAsync(
@@ -108,7 +110,11 @@ public sealed class ReconciliationFixture : IAsyncLifetime
             await _services.DisposeAsync();
         }
 
-        await _sqlServer.DisposeAsync();
+        if (_sqlServer is not null)
+        {
+            await _sqlServer.DisposeAsync();
+        }
+
         await _rabbitMq.DisposeAsync();
     }
 }

@@ -29,8 +29,7 @@ public sealed class CreditFixture : IAsyncLifetime
     // The credit module lives in the ledger's database, in its own schema.
     public const string LedgerDatabase = "CoreBankingTests";
 
-    private readonly MsSqlContainer _container =
-        new MsSqlBuilder("mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901").Build();
+    private MsSqlContainer? _container;
 
     private CreditApiFactory? _api;
 
@@ -41,11 +40,12 @@ public sealed class CreditFixture : IAsyncLifetime
     private CreditApiFactory Api => _api ?? throw new InvalidOperationException("Fixture not initialized.");
 
     // sa, on master: for the probes that look at other sessions, which no application login may see.
-    public string AdminConnectionString => _container.GetConnectionString();
+    public string AdminConnectionString =>
+        (_container ?? throw new InvalidOperationException("Fixture not initialized.")).GetConnectionString();
 
     public async ValueTask InitializeAsync()
     {
-        await _container.StartAsync();
+        _container = await SqlServerContainer.StartAsync();
         await DatabaseInitScript.RunAsync(
             AdminConnectionString,
             TestLogins.ScriptVariables(LedgerDatabase, "CoreBankingReconciliationTests"),
@@ -111,7 +111,10 @@ public sealed class CreditFixture : IAsyncLifetime
             await _api.DisposeAsync();
         }
 
-        await _container.DisposeAsync();
+        if (_container is not null)
+        {
+            await _container.DisposeAsync();
+        }
     }
 
     private sealed class UnavailableLedger : ILedgerPostingService

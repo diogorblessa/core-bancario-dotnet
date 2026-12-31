@@ -22,10 +22,9 @@ namespace CoreBanking.RegulatoryReporting.Tests.EndToEnd;
 // and a closed month cannot be reopened, so no two tests can share the books.
 public sealed class SqlServerFixture : IAsyncLifetime
 {
-    private readonly MsSqlContainer _container =
-        new MsSqlBuilder("mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901").Build();
+    private MsSqlContainer? _container;
 
-    public ValueTask InitializeAsync() => new(_container.StartAsync());
+    public async ValueTask InitializeAsync() => _container = await SqlServerContainer.StartAsync();
 
     // The real API in memory, on its own migrated database, with the ledger's and the credit's schemas as in the compose:
     // the init script creates the database and the logins, the migrations run as the migrator, and the API connects
@@ -33,7 +32,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
     public async Task<ReportApiFactory> CreateApiAsync(CancellationToken ct)
     {
         var database = $"Report_{Guid.NewGuid():N}";
-        var admin = _container.GetConnectionString();
+        var admin = (_container ?? throw new InvalidOperationException("Fixture not initialized.")).GetConnectionString();
         await DatabaseInitScript.RunAsync(admin, TestLogins.ScriptVariables(database, "CoreBankingReconciliationTests"), ct);
 
         var migrator = TestLogins.ConnectionString(admin, database, TestLogins.CoreBankingMigrator);
@@ -55,7 +54,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
         return new ReportApiFactory(TestLogins.ConnectionString(admin, database, TestLogins.CoreBankingApi));
     }
 
-    public ValueTask DisposeAsync() => _container.DisposeAsync();
+    public ValueTask DisposeAsync() => _container?.DisposeAsync() ?? ValueTask.CompletedTask;
 }
 
 // Both hosts have a global Program class, so a public type of the API's assembly names it here. The API's background
