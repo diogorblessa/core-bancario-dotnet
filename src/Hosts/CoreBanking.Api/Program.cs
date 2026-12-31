@@ -12,6 +12,7 @@ using CoreBanking.Hosting;
 using CoreBanking.Hosting.Auth;
 using CoreBanking.Hosting.Caching;
 using CoreBanking.Hosting.Cors;
+using CoreBanking.Hosting.Observability;
 using CoreBanking.Hosting.OpenApi;
 using CoreBanking.Ledger.Infrastructure;
 using CoreBanking.Ledger.Infrastructure.Persistence;
@@ -21,6 +22,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.AddCoreBankingObservability("core-banking-api");
 
 // "ready" checks run only on /health/ready. The check opens a connection to the ledger database.
 builder.Services.AddHealthChecks().AddDbContextCheck<LedgerDbContext>(tags: ["ready"]);

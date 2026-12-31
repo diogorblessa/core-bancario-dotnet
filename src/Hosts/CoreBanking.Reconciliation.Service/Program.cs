@@ -5,6 +5,7 @@ using CoreBanking.Hosting;
 using CoreBanking.Hosting.Auth;
 using CoreBanking.Hosting.Caching;
 using CoreBanking.Hosting.Cors;
+using CoreBanking.Hosting.Observability;
 using CoreBanking.Hosting.OpenApi;
 using CoreBanking.Reconciliation.Infrastructure;
 using CoreBanking.Reconciliation.Infrastructure.Persistence;
@@ -18,6 +19,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 // The reconciliation in its own process and database. It only composes the module: the behavior lives in
 // CoreBanking.Reconciliation.*, and the ledger's data arrives only through RabbitMQ.
 var builder = WebApplication.CreateBuilder(args);
+
+builder.AddCoreBankingObservability("reconciliation-service");
 
 // "ready" checks run only on /health/ready. The check opens a connection to the reconciliation database.
 builder.Services.AddHealthChecks().AddDbContextCheck<ReconciliationDbContext>(tags: ["ready"]);
