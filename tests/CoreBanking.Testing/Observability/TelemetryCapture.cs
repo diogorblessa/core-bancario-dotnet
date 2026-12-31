@@ -11,7 +11,22 @@ namespace CoreBanking.Testing.Observability;
 // One exported span. Text has everything that would reach the backend as text: name, tags, status and events.
 public sealed record CapturedSpan(
     string TraceId, string SpanId, string ParentSpanId, string Source, string Name,
-    ActivityKind Kind, ActivityStatusCode Status, string Text);
+    ActivityKind Kind, ActivityStatusCode Status, string Text)
+{
+    public static CapturedSpan From(Activity activity) => new(
+        activity.TraceId.ToHexString(),
+        activity.SpanId.ToHexString(),
+        activity.ParentSpanId.ToHexString(),
+        activity.Source.Name,
+        activity.DisplayName,
+        activity.Kind,
+        activity.Status,
+        string.Join(
+            '\n',
+            activity.TagObjects.Concat(activity.Events.SelectMany(e => e.Tags)).Select(tag => $"{tag.Key}={tag.Value}")
+                .Prepend(activity.StatusDescription)
+                .Prepend(activity.DisplayName)));
+}
 
 // Keeps in memory what a host would export, after its own filters and sampler. Activity listeners are global to the
 // process, so it also sees spans of other tests: look for a trace id, never for "the only span".
@@ -54,24 +69,10 @@ public sealed class TelemetryCapture
         {
             foreach (var activity in batch)
             {
-                spans.Enqueue(new CapturedSpan(
-                    activity.TraceId.ToHexString(),
-                    activity.SpanId.ToHexString(),
-                    activity.ParentSpanId.ToHexString(),
-                    activity.Source.Name,
-                    activity.DisplayName,
-                    activity.Kind,
-                    activity.Status,
-                    TextOf(activity)));
+                spans.Enqueue(CapturedSpan.From(activity));
             }
 
             return ExportResult.Success;
         }
-
-        private static string TextOf(Activity activity) => string.Join(
-            '\n',
-            activity.TagObjects.Concat(activity.Events.SelectMany(e => e.Tags)).Select(tag => $"{tag.Key}={tag.Value}")
-                .Prepend(activity.StatusDescription)
-                .Prepend(activity.DisplayName));
     }
 }

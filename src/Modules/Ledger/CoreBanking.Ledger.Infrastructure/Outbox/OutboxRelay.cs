@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 
 using CoreBanking.Ledger.Contracts.Events;
@@ -20,6 +21,11 @@ public sealed partial class OutboxRelay(
     : BackgroundService, IAsyncDisposable
 {
     public const int BatchSize = 100;
+
+    // The name the hosts listen to (CoreBanking.*).
+    public const string TelemetryName = "CoreBanking.Ledger.Outbox";
+
+    private static readonly ActivitySource Telemetry = new(TelemetryName);
 
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(1);
 
@@ -45,38 +51,27 @@ public sealed partial class OutboxRelay(
         }
 
         var published = 0;
-        try
+        IChannel? channel = null;
+        foreach (var message in pending)
         {
-            var channel = await GetChannelAsync(ct);
-            foreach (var message in pending)
+            // Ends after the catch, so a failure is logged in the trace of the request, even when it is the connection.
+            using var activity = StartPublish(message);
+            try
             {
-                var properties = new BasicProperties
-                {
-                    MessageId = message.Id.ToString(),
-                    Type = message.Type,
-                    ContentType = "application/json",
-                    DeliveryMode = DeliveryModes.Persistent,
-                };
-
-                // Returns after the broker's confirm. Throws on a nack and, with mandatory, when no queue is bound.
-                await channel.BasicPublishAsync(
-                    LedgerEvents.Exchange,
-                    LedgerEvents.JournalEntryPostedRoutingKey,
-                    mandatory: true,
-                    properties,
-                    Encoding.UTF8.GetBytes(message.Payload),
-                    ct);
+                channel ??= await GetChannelAsync(ct);
+                await PublishAsync(channel, message, ct);
                 message.MarkProcessed(time.GetUtcNow());
                 published++;
             }
-        }
-        catch (Exception ex) when (!ct.IsCancellationRequested)
-        {
-            // Stops at the first failure, so no later message overtakes it. The confirmed ones are still saved below.
-            var failed = pending[published];
-            failed.RecordFailure(ex.Message);
-            LogPublishFailed(logger, ex, failed.Id, failed.Attempts);
-            await CloseConnectionAsync();
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                // Stops at the first failure, so no later message overtakes it. The confirmed ones are still saved below.
+                activity?.SetStatus(ActivityStatusCode.Error);
+                message.RecordFailure(ex.Message);
+                LogPublishFailed(logger, ex, message.Id, message.Attempts);
+                await CloseConnectionAsync();
+                break;
+            }
         }
 
         await db.SaveChangesAsync(ct);
@@ -106,6 +101,33 @@ public sealed partial class OutboxRelay(
                 LogCycleFailed(logger, ex);
             }
         }
+    }
+
+    // Continues the trace of the request, which ended long ago. Without a readable one, starts a new trace.
+    private static Activity? StartPublish(OutboxMessage message)
+    {
+        ActivityContext.TryParse(message.TraceParent, null, isRemote: true, out var request);
+        return Telemetry.StartActivity("outbox publish", ActivityKind.Internal, request);
+    }
+
+    // Returns after the broker's confirm. Throws on a nack and, with mandatory, when no queue is bound.
+    private static async Task PublishAsync(IChannel channel, OutboxMessage message, CancellationToken ct)
+    {
+        var properties = new BasicProperties
+        {
+            MessageId = message.Id.ToString(),
+            Type = message.Type,
+            ContentType = "application/json",
+            DeliveryMode = DeliveryModes.Persistent,
+        };
+
+        await channel.BasicPublishAsync(
+            LedgerEvents.Exchange,
+            LedgerEvents.JournalEntryPostedRoutingKey,
+            mandatory: true,
+            properties,
+            Encoding.UTF8.GetBytes(message.Payload),
+            ct);
     }
 
     private async Task<IChannel> GetChannelAsync(CancellationToken ct)

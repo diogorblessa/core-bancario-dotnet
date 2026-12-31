@@ -10,7 +10,8 @@ namespace CoreBanking.Hosting.Observability;
 public static class ObservabilityExtensions
 {
     // Traces of the requests, their SQL and the messages. Personal data stays out by the libraries' defaults, which are
-    // kept on purpose: query strings are redacted, and exceptions and SQL parameter values are not recorded.
+    // kept on purpose: query strings are redacted, and the HTTP and SQL spans have no exceptions or parameter values.
+    // RabbitMQ.Client does record its exceptions, with the broker's reply, the exchange and the routing key.
     public static IHostApplicationBuilder AddCoreBankingObservability(this IHostApplicationBuilder builder, string serviceName)
     {
         var telemetry = builder.Services.AddOpenTelemetry()

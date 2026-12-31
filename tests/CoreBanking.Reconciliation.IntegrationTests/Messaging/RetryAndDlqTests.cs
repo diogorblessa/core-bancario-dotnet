@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 
@@ -6,6 +7,7 @@ using CoreBanking.Ledger.Contracts.Events;
 using CoreBanking.Reconciliation.Domain;
 using CoreBanking.Reconciliation.Infrastructure.Messaging;
 using CoreBanking.Reconciliation.IntegrationTests.Infrastructure;
+using CoreBanking.Testing.Observability;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -82,6 +84,60 @@ public sealed class RetryAndDlqTests(ReconciliationFixture fixture)
         });
 
         Assert.Equal([messageId, messageId], processor.Calls);
+    }
+
+    // The copy is published while the delivery is handled, so the second attempt must be in the same trace.
+    [Fact]
+    public async Task RetriedMessage_StaysInTheSameTrace()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var spans = new SpanRecorder("RabbitMQ.Client.Publisher", "RabbitMQ.Client.Subscriber");
+        var processor = new FakeProcessor(call => call == 1 ? new InvalidOperationException("database is down") : null);
+        await using var connection = await fixture.ConnectToRabbitMqAsync(ct);
+        await using var channel = await OpenCleanChannelAsync(connection, ct);
+        using var request = new Activity("request") { ActivityTraceFlags = ActivityTraceFlags.Recorded };
+
+        await RunConsumerAsync(processor, ct, async () =>
+        {
+            request.Start();
+            await PublishAsync(channel, Guid.NewGuid().ToString(), Body(), ct);
+            request.Stop();
+            await WaitUntilAsync(() => processor.Calls.Count >= 2, ct);
+        });
+
+        Assert.Equal([request.TraceId, request.TraceId], processor.TraceIds);
+    }
+
+    // The copy carries the old headers: the new traceparent must replace the one that came with the message.
+    [Fact]
+    public async Task DeadLetteredMessage_StaysInTheSameTrace()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var spans = new SpanRecorder("RabbitMQ.Client.Publisher", "RabbitMQ.Client.Subscriber");
+        await using var connection = await fixture.ConnectToRabbitMqAsync(ct);
+        await using var channel = await OpenCleanChannelAsync(connection, ct);
+        var messageId = Guid.NewGuid().ToString();
+        using var request = new Activity("request") { ActivityTraceFlags = ActivityTraceFlags.Recorded };
+
+        BasicGetResult? dead = null;
+        await RunConsumerAsync(new FakeProcessor(_ => null), ct, async () =>
+        {
+            request.Start();
+            await PublishAsync(channel, messageId, "not json"u8.ToArray(), ct);
+            request.Stop();
+            dead = await WaitForDeadLetterAsync(channel, messageId, ct);
+        });
+
+        // Each publish span ends at its confirm, in any order. The one of the copy is not a child of the request.
+        var traceId = request.TraceId.ToHexString();
+        bool IsOfTheCopy(CapturedSpan s) =>
+            s.TraceId == traceId && s.Kind == ActivityKind.Producer && s.ParentSpanId != request.SpanId.ToHexString();
+        await WaitUntilAsync(() => spans.Spans.Any(IsOfTheCopy), ct);
+        var toDeadLetter = Assert.Single(spans.Spans, IsOfTheCopy);
+        Assert.StartsWith(
+            $"00-{traceId}-{toDeadLetter.SpanId}-",
+            Encoding.UTF8.GetString((byte[])dead!.BasicProperties.Headers!["traceparent"]!),
+            StringComparison.Ordinal);
     }
 
     [Fact]
@@ -248,20 +304,25 @@ public sealed class RetryAndDlqTests(ReconciliationFixture fixture)
         }
     }
 
-    // Fails or succeeds by call number (1 for the first call), and records the message id and time of each call.
+    // Fails or succeeds by call number (1 for the first call), and records the message id, the time and the trace of each call.
     private sealed class FakeProcessor(Func<int, Exception?> failureForCall) : IJournalEntryPostedProcessor
     {
         private readonly ConcurrentQueue<Guid> _calls = new();
 
         private readonly ConcurrentQueue<DateTimeOffset> _callTimes = new();
 
+        private readonly ConcurrentQueue<ActivityTraceId?> _traceIds = new();
+
         public IReadOnlyCollection<Guid> Calls => _calls;
 
         public IReadOnlyCollection<DateTimeOffset> CallTimes => _callTimes;
 
+        public IReadOnlyCollection<ActivityTraceId?> TraceIds => _traceIds;
+
         public Task ProcessAsync(Guid messageId, JournalEntryPosted posted, CancellationToken ct)
         {
             _callTimes.Enqueue(DateTimeOffset.UtcNow);
+            _traceIds.Enqueue(Activity.Current?.TraceId);
             _calls.Enqueue(messageId);
             var failure = failureForCall(_calls.Count);
             return failure is null ? Task.CompletedTask : Task.FromException(failure);
