@@ -117,6 +117,32 @@ jobs:
           echo "Trace $trace_id is not complete in Grafana. Last answers: Tempo: $trace Loki: $logs"
           exit 1
 
+      # The dashboard and the three alert rules were loaded, and each metric they read has a value.
+      - name: Dashboard smoke test
+        run: |
+          grafana=http://localhost:3001
+          curl --fail --silent --show-error --output /dev/null "$grafana/api/dashboards/uid/core-banking"
+          rules=$(curl --fail --silent --show-error "$grafana/api/v1/provisioning/alert-rules")
+          for rule in outbox-parado fila-parada dlq-com-mensagem; do
+            grep --quiet --fixed-strings "\"uid\":\"$rule\"" <<< "$rules" || { echo "Alert rule $rule was not loaded."; exit 1; }
+          done
+          has_value() {
+            for _ in $(seq 1 30); do
+              answer=$(curl --silent --show-error --get "$grafana/api/datasources/proxy/uid/prometheus/api/v1/query" \
+                --data-urlencode "query=$1" || true)
+              if grep --quiet --fixed-strings '"value":[' <<< "$answer"; then
+                echo "$1 has a value."
+                return 0
+              fi
+              sleep 2
+            done
+            echo "$1 has no value. Last answer: $answer"
+            return 1
+          }
+          has_value corebanking_outbox_oldest_pending_age_seconds
+          has_value 'rabbitmq_detailed_queue_messages_ready{queue="reconciliation.journal-entries"}'
+          has_value 'rabbitmq_detailed_queue_messages_ready{queue="reconciliation.journal-entries.dlq"}'
+
       - name: Compose logs
         if: failure()
         run: docker compose logs

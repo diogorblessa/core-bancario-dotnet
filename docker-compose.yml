@@ -25,9 +25,12 @@ x-cors: &cors
   Cors__AllowedOrigins__0: http://localhost:3000
   Cors__AllowedOrigins__1: http://localhost:5173
 
-# Where the hosts send their traces. No depends_on for grafana: without it, they only lose this data.
+# Where the hosts send their telemetry. No depends_on for grafana: without it, they only lose this data.
 x-telemetry: &telemetry
   OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana:4317
+  # In milliseconds. Every minute by default, but the dashboard shows no data for a metric older than 30 seconds. Only
+  # for the outbox: the collector reads the queues from RabbitMQ at its own interval.
+  OTEL_METRIC_EXPORT_INTERVAL: "5000"
 
 services:
   sqlserver:
@@ -274,8 +277,16 @@ services:
     image: grafana/otel-lgtm:0.44.0@sha256:9fe7517699e00adb1573b52f5c6217813b1360090629e1f115e2d9f5721a53a2
     ports:
       - "127.0.0.1:3001:3000"
-    # About 900 MB measured under load. Without a limit, its caches would grow with the machine's memory.
-    mem_limit: 1536m
+    environment:
+      OTELCOL_EXTRA_ARGS: --config=file:/etc/core-banking/otelcol-rabbitmq.yaml
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/core-banking/dashboards/core-banking.json
+    volumes:
+      - ./observability/otelcol-rabbitmq.yaml:/etc/core-banking/otelcol-rabbitmq.yaml:ro
+      - ./observability/grafana/dashboards:/etc/core-banking/dashboards:ro
+      - ./observability/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/core-banking.yaml:ro
+      - ./observability/grafana/alerting.yaml:/otel-lgtm/grafana/conf/provisioning/alerting/core-banking.yaml:ro
+    # About 1.1 GB measured under load. Without a limit, its caches would grow with the machine's memory.
+    mem_limit: 1792m
     # The image's own check, which runs only every 30 seconds by default.
     healthcheck:
       test: ["CMD", "/otel-lgtm/docker/healthcheck.sh"]

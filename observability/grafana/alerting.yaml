@@ -1,0 +1,88 @@
+apiVersion: 1
+
+# The dashboard shows these rules, with the same limits as its red colours. Nobody is notified: the default policy of
+# this Grafana version has an empty receiver, and there is no contact point.
+groups:
+  - orgId: 1
+    name: core-banking
+    folder: Core Bancário
+    interval: 10s
+    rules:
+      - uid: outbox-parado
+        title: Outbox parado
+        condition: limite
+        for: 0s
+        noDataState: NoData
+        execErrState: Error
+        dashboardUid: core-banking
+        panelId: 1
+        annotations:
+          summary: O outbox não esvazia há mais de 30 segundos.
+        data:
+          - refId: valor
+            relativeTimeRange: { from: 60, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: valor
+              instant: true
+              expr: max(last_over_time(corebanking_outbox_oldest_pending_age_seconds[30s]))
+          - refId: limite
+            datasourceUid: __expr__
+            model:
+              refId: limite
+              type: threshold
+              expression: valor
+              conditions:
+                - evaluator: { type: gt, params: [30] }
+      - uid: fila-parada
+        title: Fila da conciliação parada
+        condition: limite
+        for: 0s
+        noDataState: NoData
+        execErrState: Error
+        dashboardUid: core-banking
+        panelId: 2
+        annotations:
+          summary: A fila não esvazia há mais de 30 segundos.
+        data:
+          - refId: valor
+            relativeTimeRange: { from: 60, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: valor
+              instant: true
+              expr: max(min_over_time(rabbitmq_detailed_queue_messages_ready{queue="reconciliation.journal-entries"}[30s]) and count_over_time(rabbitmq_detailed_queue_messages_ready{queue="reconciliation.journal-entries"}[30s]) >= 5)
+          - refId: limite
+            datasourceUid: __expr__
+            model:
+              refId: limite
+              type: threshold
+              expression: valor
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+      - uid: dlq-com-mensagem
+        title: Mensagem na DLQ
+        condition: limite
+        for: 0s
+        noDataState: NoData
+        execErrState: Error
+        dashboardUid: core-banking
+        panelId: 3
+        annotations:
+          summary: Uma mensagem foi recusada e espera uma pessoa.
+        data:
+          - refId: valor
+            relativeTimeRange: { from: 60, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: valor
+              instant: true
+              expr: max(last_over_time(rabbitmq_detailed_queue_messages_ready{queue="reconciliation.journal-entries.dlq"}[30s]))
+          - refId: limite
+            datasourceUid: __expr__
+            model:
+              refId: limite
+              type: threshold
+              expression: valor
+              conditions:
+                - evaluator: { type: gt, params: [0] }
