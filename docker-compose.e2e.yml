@@ -15,10 +15,14 @@ services:
   floci:
     ports: !reset []
 
+  # The tests do not look at the telemetry, and the image is large.
+  grafana: !reset null
+
   api:
     environment:
       <<: *auth
       Cors__AllowedOrigins__0: http://localhost:23000
+      OTEL_EXPORTER_OTLP_ENDPOINT: !reset null
     ports: !override
       - "127.0.0.1:28080:8080"
 
@@ -26,6 +30,7 @@ services:
     environment:
       <<: *auth
       Cors__AllowedOrigins__0: http://localhost:23000
+      OTEL_EXPORTER_OTLP_ENDPOINT: !reset null
     ports: !override
       - "127.0.0.1:28082:8080"
 

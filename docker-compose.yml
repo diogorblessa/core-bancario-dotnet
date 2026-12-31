@@ -25,6 +25,10 @@ x-cors: &cors
   Cors__AllowedOrigins__0: http://localhost:3000
   Cors__AllowedOrigins__1: http://localhost:5173
 
+# Where the hosts send their traces. No depends_on for grafana: without it, they only lose this data.
+x-telemetry: &telemetry
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://grafana:4317
+
 services:
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901
@@ -125,7 +129,7 @@ services:
       target: runtime
     environment:
       # No depends_on for keycloak: the API starts without it and downloads the keys on the first token.
-      <<: [*auth, *cors]
+      <<: [*auth, *cors, *telemetry]
       ConnectionStrings__Ledger: *ledger-api-connection
       ConnectionStrings__Credit: *ledger-api-connection
       # No depends_on for rabbitmq: the API starts without the broker and the relay retries every second.
@@ -183,7 +187,7 @@ services:
       dockerfile: src/Hosts/CoreBanking.Reconciliation.Service/Dockerfile
       target: runtime
     environment:
-      <<: [*auth, *cors]
+      <<: [*auth, *cors, *telemetry]
       ConnectionStrings__Reconciliation: *reconciliation-service-connection
       # No depends_on for rabbitmq either: the consumer retries the connection every 5 seconds.
       ConnectionStrings__RabbitMq: *rabbitmq-connection
@@ -262,6 +266,23 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
+
+  # Receives the telemetry of the hosts (OpenTelemetry Collector), stores it and shows it in Grafana: one image for
+  # development and demonstrations, not for production. No volume: the data goes away with the container.
+  # Anyone who opens it is an administrator, without a login, so the port stays on the loopback.
+  grafana:
+    image: grafana/otel-lgtm:0.44.0@sha256:9fe7517699e00adb1573b52f5c6217813b1360090629e1f115e2d9f5721a53a2
+    ports:
+      - "127.0.0.1:3001:3000"
+    # About 900 MB measured under load. Without a limit, its caches would grow with the machine's memory.
+    mem_limit: 1536m
+    # The image's own check, which runs only every 30 seconds by default.
+    healthcheck:
+      test: ["CMD", "/otel-lgtm/docker/healthcheck.sh"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
 
   # AWS emulator (S3) for the regulatory reports. "persistent" writes every change to the volume; the default,
   # "memory", loses the objects on restart. The image has its own healthcheck.

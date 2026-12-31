@@ -134,7 +134,7 @@ Por que uma sessão curta, e os limites aceitos: [ADR 0014](docs/adr/0014-deploy
 | 2 | Conciliação: RabbitMQ, outbox relay, retry, DLQ, extração para serviço próprio | ✅ Concluída |
 | 3 | Crédito e relatório regulatório: Worker Service, validação, XML, upload para S3 | ✅ Concluída |
 | 4 | Login, frontend e AWS: Keycloak (OIDC), OpenAPI, telas de back office em React + TypeScript e deploy curto na AWS | ✅ Concluída |
-| 5 | Observabilidade: OpenTelemetry, com tracing entre a API, o relay e a conciliação | Próxima |
+| 5 | Observabilidade: OpenTelemetry, com tracing entre a API, o relay e a conciliação | 🚧 Em construção |
 
 ## Como o projeto é desenvolvido
 
