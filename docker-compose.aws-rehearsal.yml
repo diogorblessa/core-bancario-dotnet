@@ -30,10 +30,14 @@ services:
   floci:
     ports: !reset []
 
+  # The AWS session had no Grafana.
+  grafana: !reset null
+
   api:
     environment:
       <<: [*auth, *cors]
       PathBase: /api/ledger
+      OTEL_EXPORTER_OTLP_ENDPOINT: !reset null
       OpenApi__Enabled: "false"
     ports: !reset []
 
@@ -41,6 +45,7 @@ services:
     environment:
       <<: [*auth, *cors]
       PathBase: /api/reconciliation
+      OTEL_EXPORTER_OTLP_ENDPOINT: !reset null
       OpenApi__Enabled: "false"
     ports: !reset []
 
