@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Text;
 
 using CoreBanking.Ledger.Contracts.Events;
@@ -17,7 +18,7 @@ namespace CoreBanking.Ledger.Infrastructure.Outbox;
 // Publishes the outbox to RabbitMQ at least once: a message is marked processed only after the broker confirms it,
 // so a crash between the two publishes it again. Consumers deduplicate by MessageId, which is the outbox Id.
 public sealed partial class OutboxRelay(
-    IServiceScopeFactory scopes, IConfiguration configuration, TimeProvider time, ILogger<OutboxRelay> logger)
+    IServiceScopeFactory scopes, IConfiguration configuration, TimeProvider time, IMeterFactory meters, ILogger<OutboxRelay> logger)
     : BackgroundService, IAsyncDisposable
 {
     public const int BatchSize = 100;
@@ -29,6 +30,8 @@ public sealed partial class OutboxRelay(
 
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(1);
 
+    private readonly PendingAge _oldestPending = new(meters, time);
+
     // Created on first use and kept between cycles. Dropped after any failure; the next cycle connects again.
     private IConnection? _connection;
 
@@ -37,6 +40,7 @@ public sealed partial class OutboxRelay(
     // One cycle: publishes up to BatchSize pending messages in Sequence order and returns how many the broker confirmed.
     public async Task<int> PublishPendingAsync(CancellationToken ct)
     {
+        _oldestPending.Asking();
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
         var pending = await db.OutboxMessages
@@ -44,6 +48,7 @@ public sealed partial class OutboxRelay(
             .OrderBy(m => m.Sequence)
             .Take(BatchSize)
             .ToListAsync(ct);
+        _oldestPending.Since(pending.FirstOrDefault()?.OccurredAt);
 
         if (pending.Count == 0)
         {
@@ -75,6 +80,10 @@ public sealed partial class OutboxRelay(
         }
 
         await db.SaveChangesAsync(ct);
+        _oldestPending.Since(
+            published < pending.Count ? pending[published].OccurredAt
+            : pending.Count == BatchSize ? pending[^1].OccurredAt // There may be more behind a full batch.
+            : null);
         return published;
     }
 
@@ -175,6 +184,32 @@ public sealed partial class OutboxRelay(
             await _connection.DisposeAsync();
             _connection = null;
         }
+    }
+
+    // How long the oldest pending message has waited. Worked out when it is read, so it grows even if the loop is stuck.
+    private sealed class PendingAge
+    {
+        // UTC ticks, 0 when nothing is pending. Written by the relay and read by the metrics thread.
+        private long _since;
+
+        private readonly TimeProvider _time;
+
+        public PendingAge(IMeterFactory meters, TimeProvider time)
+        {
+            _time = time;
+            meters.Create(TelemetryName).CreateObservableGauge(
+                "corebanking.outbox.oldest_pending.age",
+                () => Interlocked.Read(ref _since) is var since and not 0
+                    ? TimeSpan.FromTicks(_time.GetUtcNow().UtcTicks - since).TotalSeconds
+                    : 0,
+                unit: "s",
+                description: "Age of the oldest outbox message not published yet");
+        }
+
+        // Until the database answers, an empty outbox is only a guess: with no answer the age grows, instead of staying 0.
+        public void Asking() => Interlocked.CompareExchange(ref _since, _time.GetUtcNow().UtcTicks, 0);
+
+        public void Since(DateTimeOffset? occurredAt) => Interlocked.Exchange(ref _since, occurredAt?.UtcTicks ?? 0);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} not published (attempt {Attempts}), retrying on the next cycle")]

@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 using OpenTelemetry;
+using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 
@@ -25,6 +26,8 @@ public static class ObservabilityExtensions
                 .AddSqlClientInstrumentation()
                 // The modules' own spans, and the ones RabbitMQ.Client creates for each publish and each delivery.
                 .AddSource("CoreBanking.*", "RabbitMQ.Client.Publisher", "RabbitMQ.Client.Subscriber"))
+            // Only the modules' own metrics. The queues are measured by RabbitMQ itself.
+            .WithMetrics(metrics => metrics.AddMeter("CoreBanking.*"))
             // Another destination for the same lines: the console keeps its own. The scopes carry the Idempotency-Key.
             .WithLogging(configureBuilder: null, configureOptions: logs =>
             {

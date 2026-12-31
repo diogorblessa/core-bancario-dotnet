@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Text;
 using System.Text.Json;
 
@@ -15,9 +16,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 
 using RabbitMQ.Client;
 
@@ -160,9 +163,16 @@ public sealed class OutboxRelayTests(SqlServerFixture sqlServer, RabbitMqFixture
 
         var entryId = (await DepositAsync(1, ct))[0];
         await using (var failingServices = await ServicesWithFailingSaveAsync(ct))
-        await using (var crashing = CreateRelay(rabbitMq.ConnectionString, failingServices.GetRequiredService<IServiceScopeFactory>()))
+        await using (var metrics = NewMetrics())
+        await using (var crashing = CreateRelay(
+            rabbitMq.ConnectionString, failingServices.GetRequiredService<IServiceScopeFactory>(),
+            time: new FakeTimeProvider(DateTimeOffset.UtcNow.AddMinutes(10)), metrics: metrics))
         {
+            using var age = CollectAge(metrics);
             await Assert.ThrowsAsync<InvalidOperationException>(() => crashing.PublishPendingAsync(ct));
+
+            // Published but not saved: it is still pending.
+            Assert.True(Read(age) > 0);
         }
 
         var outbox = await OutboxMessageForAsync(entryId, ct);
@@ -341,6 +351,80 @@ public sealed class OutboxRelayTests(SqlServerFixture sqlServer, RabbitMqFixture
         Assert.Equal(request.TraceId.ToHexString(), Assert.Single(logger.Lines).TraceId);
     }
 
+    // The age is worked out when it is read, so it keeps growing even if the relay's loop is stuck.
+    [Fact]
+    public async Task OldestPendingAge_GrowsWhileNothingIsPublishedAndReturnsToZero()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var connection = await rabbitMq.ConnectAsync(ct);
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
+        var queue = await BindQueueAsync(channel, ct);
+        var time = new FakeTimeProvider();
+        await using var metrics = NewMetrics();
+        await using var relay = CreateRelay(rabbitMq.ConnectionString, time: time, metrics: metrics);
+        using var age = CollectAge(metrics);
+        await DrainAsync(relay, ct);
+        Assert.Equal(0, Read(age));
+
+        await channel.QueueDeleteAsync(queue, cancellationToken: ct);
+        await DepositAsync(1, ct);
+        time.SetUtcNow(DateTimeOffset.UtcNow.AddSeconds(10));
+        Assert.Equal(0, await relay.PublishPendingAsync(ct));
+        var first = Read(age);
+        time.Advance(TimeSpan.FromSeconds(40));
+        var second = Read(age);
+
+        Assert.True(first >= 10);
+        Assert.Equal(first + 40, second, precision: 3);
+
+        await BindQueueAsync(channel, ct);
+        Assert.Equal(1, await relay.PublishPendingAsync(ct));
+        Assert.Equal(0, Read(age));
+    }
+
+    // A full batch says nothing about what is behind it. Zero there would hide a backlog.
+    [Fact]
+    public async Task OldestPendingAge_AfterAFullBatch_IsNotZero()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var connection = await rabbitMq.ConnectAsync(ct);
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
+        await BindQueueAsync(channel, ct);
+        await using var metrics = NewMetrics();
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow.AddMinutes(10));
+        await using var relay = CreateRelay(rabbitMq.ConnectionString, time: time, metrics: metrics);
+        using var age = CollectAge(metrics);
+        await DrainAsync(relay, ct);
+        await DepositAsync(OutboxRelay.BatchSize + 1, ct);
+
+        Assert.Equal(OutboxRelay.BatchSize, await relay.PublishPendingAsync(ct));
+        Assert.True(Read(age) > 0);
+
+        Assert.Equal(1, await relay.PublishPendingAsync(ct));
+        Assert.Equal(0, Read(age));
+    }
+
+    // Without an answer from the database, nobody knows if the outbox is empty. Zero would say that it is.
+    [Fact]
+    public async Task OldestPendingAge_WhileTheDatabaseDoesNotAnswer_Grows()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var noDatabase = new ServiceCollection()
+            .AddDbContext<LedgerDbContext>(options => options.UseSqlServer("Server=127.0.0.1,1;Connect Timeout=1;Encrypt=False"))
+            .BuildServiceProvider();
+        var time = new FakeTimeProvider();
+        await using var metrics = NewMetrics();
+        await using var relay = CreateRelay(
+            rabbitMq.ConnectionString, noDatabase.GetRequiredService<IServiceScopeFactory>(), time: time, metrics: metrics);
+        using var age = CollectAge(metrics);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => relay.PublishPendingAsync(ct));
+        time.Advance(TimeSpan.FromSeconds(40));
+        await Assert.ThrowsAnyAsync<Exception>(() => relay.PublishPendingAsync(ct));
+
+        Assert.Equal(40, Read(age), precision: 3);
+    }
+
     // A relay inside the in-memory API would publish, or record failures, while these tests run.
     [Fact]
     public void ApiUnderTest_RunsNoCoreBankingHostedService()
@@ -351,13 +435,27 @@ public sealed class OutboxRelayTests(SqlServerFixture sqlServer, RabbitMqFixture
     }
 
     private OutboxRelay CreateRelay(
-        string rabbitMqConnectionString, IServiceScopeFactory? scopes = null, ILogger<OutboxRelay>? logger = null) => new(
+        string rabbitMqConnectionString, IServiceScopeFactory? scopes = null, ILogger<OutboxRelay>? logger = null,
+        TimeProvider? time = null, ServiceProvider? metrics = null) => new(
         scopes ?? sqlServer.Scopes,
         new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:RabbitMq"] = rabbitMqConnectionString })
             .Build(),
-        TimeProvider.System,
+        time ?? TimeProvider.System,
+        (metrics ?? NewMetrics()).GetRequiredService<IMeterFactory>(),
         logger ?? NullLogger<OutboxRelay>.Instance);
+
+    // One meter factory per relay: a test reads only its own.
+    private static ServiceProvider NewMetrics() => new ServiceCollection().AddMetrics().BuildServiceProvider();
+
+    private static MetricCollector<double> CollectAge(ServiceProvider metrics) =>
+        new(metrics.GetRequiredService<IMeterFactory>(), OutboxRelay.TelemetryName, "corebanking.outbox.oldest_pending.age");
+
+    private static double Read(MetricCollector<double> collector)
+    {
+        collector.RecordObservableInstruments();
+        return collector.LastMeasurement!.Value;
+    }
 
     private static SpanRecorder RecordSpans() =>
         new(OutboxRelay.TelemetryName, "RabbitMQ.Client.Publisher", "RabbitMQ.Client.Subscriber");
