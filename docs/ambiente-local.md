@@ -205,7 +205,7 @@ Cada um desses conjuntos chega num PR só, porque as versões saem juntas.
 
 ### O que é atualizado à mão
 
-- **A versão do SQL Server.** O Dependabot lê `-CU11-GDR1-ubuntu-24.04` como sufixo e não compara as atualizações cumulativas (CUs). Ele só atualiza o digest se a Microsoft republicar a mesma tag. A troca de CU é feita no `docker-compose.yml`, no `db/Dockerfile` e nas fixtures, no mesmo PR.
+- **A versão do SQL Server.** O Dependabot lê `-CU11-GDR1-ubuntu-24.04` como sufixo e não compara as atualizações cumulativas (CUs). Ele só atualiza o digest se a Microsoft republicar a mesma tag. A troca de CU é feita no `docker-compose.yml`, no `db/Dockerfile` e no `SqlServerContainer.cs` dos testes, no mesmo PR. Hoje a imagem às vezes [cai ao subir](https://github.com/microsoft/mssql-docker/issues/974), e o compose e os testes tentam de novo. A Microsoft prometeu a correção para a CU12: com ela, as novas tentativas podem sair.
 - **As imagens das fixtures de teste (Testcontainers).** São as mesmas do compose, mas o Dependabot não lê C#. Quem aceita um PR que muda uma imagem do compose atualiza a fixture no mesmo PR. O `check-pinned.sh` confere que as imagens das fixtures e a do `db/Dockerfile` são iguais às do compose.
 - **Um major do TypeScript,** que depende do suporte do `typescript-eslint`.
 - **A linha estável do nginx,** hoje a 1.30. O Dependabot não a distingue da linha de desenvolvimento.
