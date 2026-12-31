@@ -2,8 +2,10 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 using OpenTelemetry;
+using OpenTelemetry.Logs;
 using OpenTelemetry.Trace;
 
 namespace CoreBanking.Testing.Observability;
@@ -28,6 +30,28 @@ public sealed record CapturedSpan(
                 .Prepend(activity.DisplayName)));
 }
 
+// One exported log line. Text has everything that would reach the backend: message, fields, scopes and exception.
+public sealed record CapturedLog(string TraceId, LogLevel Level, string Text)
+{
+    // The scopes exist only while the line is being written, so this runs inside the processor.
+    public static CapturedLog From(LogRecord log)
+    {
+        List<string?> text = [log.FormattedMessage, log.Body, log.Exception?.ToString()];
+        text.AddRange(log.Attributes?.Select(field => $"{field.Key}={field.Value}") ?? []);
+        log.ForEachScope(
+            (scope, lines) =>
+            {
+                foreach (var field in scope)
+                {
+                    lines.Add($"{field.Key}={field.Value}");
+                }
+            },
+            text);
+
+        return new CapturedLog(log.TraceId.ToHexString(), log.LogLevel, string.Join('\n', text));
+    }
+}
+
 // Keeps in memory what a host would export, after its own filters and sampler. Activity listeners are global to the
 // process, so it also sees spans of other tests: look for a trace id, never for "the only span".
 public sealed class TelemetryCapture
@@ -36,12 +60,18 @@ public sealed class TelemetryCapture
 
     private readonly ConcurrentQueue<CapturedSpan> _spans = new();
 
+    private readonly ConcurrentQueue<CapturedLog> _logs = new();
+
     public IReadOnlyCollection<CapturedSpan> Spans => _spans;
 
-    // For ConfigureTestServices. It only adds to the host's provider: a host without OpenTelemetry captures nothing.
-    public void AddTo(IServiceCollection services) =>
-        services.ConfigureOpenTelemetryTracerProvider(traces =>
-            traces.AddProcessor(new SimpleActivityExportProcessor(new SpanExporter(_spans))));
+    public IReadOnlyCollection<CapturedLog> Logs => _logs;
+
+    // For ConfigureTestServices. It only adds to the host's providers: a host without OpenTelemetry captures nothing.
+    public void AddTo(IServiceCollection services) => services
+        .ConfigureOpenTelemetryTracerProvider(traces =>
+            traces.AddProcessor(new SimpleActivityExportProcessor(new Exporter<Activity>(a => _spans.Enqueue(CapturedSpan.From(a))))))
+        .ConfigureOpenTelemetryLoggerProvider(logs =>
+            logs.AddProcessor(new SimpleLogRecordExportProcessor(new Exporter<LogRecord>(l => _logs.Enqueue(CapturedLog.From(l))))));
 
     // The server's span ends after the client already has the response, so a test must wait for it.
     public async Task<CapturedSpan> WaitForSpanAsync(Func<CapturedSpan, bool> match, CancellationToken ct)
@@ -63,13 +93,14 @@ public sealed class TelemetryCapture
         }
     }
 
-    private sealed class SpanExporter(ConcurrentQueue<CapturedSpan> spans) : BaseExporter<Activity>
+    private sealed class Exporter<T>(Action<T> keep) : BaseExporter<T>
+        where T : class
     {
-        public override ExportResult Export(in Batch<Activity> batch)
+        public override ExportResult Export(in Batch<T> batch)
         {
-            foreach (var activity in batch)
+            foreach (var item in batch)
             {
-                spans.Enqueue(CapturedSpan.From(activity));
+                keep(item);
             }
 
             return ExportResult.Success;

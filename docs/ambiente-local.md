@@ -21,7 +21,7 @@ docker compose up
 | SQL Server | `localhost:1433` | Cada serviço tem o próprio login. Ver [Logins do banco](#logins-do-banco) |
 | RabbitMQ | `localhost:5672` | Painel de gestão em `http://localhost:15672` |
 | Floci, o emulador do S3 | `http://localhost:4566` | O bucket `regulatory-reports` já vem criado. Aceita qualquer credencial não vazia, por exemplo `test`/`test` |
-| Grafana | `http://localhost:3001` | Mostra os traces da API e da conciliação. Abre sem login, já como administrador. Os dados somem quando o container é recriado |
+| Grafana | `http://localhost:3001` | Mostra os traces e os logs da API e da conciliação. Abre sem login, já como administrador. Os dados somem quando o container é recriado |
 | Worker do relatório regulatório | Sem porta | Roda agendado. Ver [Relatório regulatório](relatorio-regulatorio.md) |
 
 As senhas padrão de desenvolvimento estão em [`.env.example`](../.env.example). Para trocar, copie o arquivo para `.env`.
